@@ -56,6 +56,6 @@ os.environ.pop("SHOPIFY_PERMALINK_PROPERTIES")
 # Product type from the title.
 assert _product_type_from_title("Solar 193Å · 2024-06-21 · Matte Poster") == "Matte Poster"
 assert _product_type_from_title(
-    "Solar 171Å — 2026-11-19 · Ceramic Mug — 15oz (Black)") == "Ceramic Mug, 15oz (Black)"
+    "Solar 171Å \u2014 2026-11-19 · Ceramic Mug \u2014 15oz (Black)") == "Ceramic Mug, 15oz (Black)"
 assert _product_type_from_title("Fancy Mug") == ""
 print("test_cart_attribution: ok")
