@@ -10,6 +10,7 @@ check.sh. Run any one alone with the command in its row.
 | File | Covers | Network | Run alone |
 |---|---|---|---|
 | test_coregistration.mjs | the solar disk fills the same fraction of the frame on every image tier | no | node api/scripts/test_coregistration.mjs |
+| test_film_campaign.mjs | the film's holiday line uses the store banner's windows and words; the film's hand-off keeps only utm_source, utm_medium and utm_campaign, capped at 64 characters (web3d/src/lib/campaign.ts) | no | node api/scripts/test_film_campaign.mjs |
 | test_design_hash.mjs | design-identity hash ignores overlay text (personal data) and follows wavelength and crop; imports the helpers from api/identity.js | no | node api/scripts/test_design_hash.mjs |
 | test_disk_guard.py | disk-full vs no-data failure classification, failure TTL, temp-cache pruning | no | python3 api/scripts/test_disk_guard.py |
 | test_full_res_guard.py | full-resolution AIA guard: no 1024 px synoptic frame reaches a 4K print | only with GUARD_TEST_NETWORK=1 (JSOC) | python3 api/scripts/test_full_res_guard.py |

@@ -1727,6 +1727,8 @@ body:has(.prologue) .skip-store { opacity: 0; pointer-events: none; }
   padding: 0.45rem 0.7rem; border-radius: var(--r-sm); border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(8, 10, 22, 0.35);
 }
 .pro-range { margin: 0; font-size: var(--fs-micro); color: var(--ink); opacity: 0.8; max-width: 30rem; }
+/* The holiday line (lib/campaign.ts): the one line on this screen about the sale. */
+.pro-sale { font-size: var(--fs-body); font-weight: 600; opacity: 1; }
 .pro-begin {
   font: inherit; font-weight: 600; font-size: var(--fs-body); letter-spacing: var(--track-wide); text-transform: uppercase;
   padding: 0.6rem 1.6rem; border-radius: var(--r-pill); border: 0; cursor: pointer; background: var(--accent); color: #140f02;
