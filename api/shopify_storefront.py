@@ -19,6 +19,8 @@ Env:
 """
 from __future__ import annotations
 
+import base64
+import json
 import os
 from datetime import datetime
 from urllib.parse import urlencode
@@ -151,18 +153,72 @@ def holiday_discount_code(now: Optional[datetime] = None) -> Optional[str]:
     return None
 
 
+_ATTRIBUTION_KEYS = ("door", "utm_source", "utm_medium", "utm_campaign")
+_ATTR_VALUE_RE = re.compile(r"[^A-Za-z0-9._\-]")
+_ATTR_MAX = 64
+# Line item properties (Look, Moment) go out only when this is "1". Off by
+# default until one test order shows Printify still imports a line with
+# properties (front-door scope, 2026-11-29).
+def _properties_on() -> bool:
+    return settings.env("SHOPIFY_PERMALINK_PROPERTIES", "") == "1"
+
+
+def _clean_attr(value) -> str:
+    """Attribution values come from the buyer's URL: keep a short, safe slug."""
+    if not isinstance(value, str):
+        return ""
+    return _ATTR_VALUE_RE.sub("", value.strip().lower().replace(" ", "-"))[:_ATTR_MAX]
+
+
+def _permalink_extras(attribution: Optional[dict], properties: Optional[dict]) -> list:
+    """Query pairs for ref, attributes[...] and properties. Never raises:
+    on any problem it returns what it has, so the plain link still works."""
+    pairs = []
+    try:
+        attrs = {k: _clean_attr((attribution or {}).get(k)) for k in _ATTRIBUTION_KEYS}
+        attrs = {k: v for k, v in attrs.items() if v}
+        ref = attrs.get("utm_source") or attrs.get("door")
+        if ref:
+            pairs.append(("ref", ref))
+        for k, v in attrs.items():
+            pairs.append((f"attributes[{k}]", v))
+        if properties and _properties_on():
+            props = {}
+            for k, v in properties.items():
+                if isinstance(k, str) and isinstance(v, str) and v.strip():
+                    props[k[:32]] = v.strip()[:_ATTR_MAX]
+            if props:
+                blob = base64.urlsafe_b64encode(
+                    json.dumps(props, ensure_ascii=False).encode("utf-8")
+                ).decode("ascii")
+                pairs.append(("properties", blob))
+    except Exception:
+        pass
+    return pairs
+
+
 def cart_permalink(variant_id_numeric: str, quantity: int = 1,
-                   now: Optional[datetime] = None) -> str:
+                   now: Optional[datetime] = None,
+                   attribution: Optional[dict] = None,
+                   properties: Optional[dict] = None) -> str:
     """Build the Shopify cart-permalink URL. Navigating to this URL
     adds the variant to the customer's cart and lands them on the
     cart page (or directly on checkout, depending on the shop's
     "after add to cart" setting).
+
+    `attribution` (door, utm_*) becomes `ref` plus cart attributes, which
+    Shopify shows on the order. `properties` become line item properties
+    only when SHOPIFY_PERMALINK_PROPERTIES=1.
     """
     qty = max(1, int(quantity))
     url = f"https://{SHOPIFY_STORE_DOMAIN}/cart/{variant_id_numeric}:{qty}"
+    pairs = []
     code = holiday_discount_code(now)
     if code:
-        url += ("&" if "?" in url else "?") + urlencode({"discount": code})
+        pairs.append(("discount", code))
+    pairs.extend(_permalink_extras(attribution, properties))
+    if pairs:
+        url += "?" + urlencode(pairs)
     return url
 
 
@@ -295,6 +351,18 @@ def _admin_graphql(query: str, variables: dict) -> Optional[dict]:
     return body.get("data")
 
 
+STORE_VENDOR = "My Heliogram"
+
+
+def _product_type_from_title(title: str) -> str:
+    """'Solar 193Å · 2024-06-21 · Matte Poster' -> 'Matte Poster'. Older
+    titles use an em dash inside the product name; that becomes a comma."""
+    if " · " not in title:
+        return ""
+    name = title.rsplit(" · ", 1)[-1].strip()
+    return name.replace(" \u2014 ", ", ").replace("\u2014", "-")[:255]
+
+
 def ensure_pod_product_config(handle: str) -> None:
     """Idempotent, best-effort post-publish patch: set every variant to
     inventoryPolicy CONTINUE + untracked, and publish the product to the
@@ -311,6 +379,9 @@ def ensure_pod_product_config(handle: str) -> None:
             query ($handle: String!) {
               productByHandle(handle: $handle) {
                 id
+                title
+                vendor
+                productType
                 variants(first: 100) {
                   edges { node { id inventoryPolicy inventoryItem { tracked } } }
                 }
@@ -369,6 +440,26 @@ def ensure_pod_product_config(handle: str) -> None:
             ok = bool(fixed) and not (
                 fixed.get("productVariantsBulkUpdate") or {}
             ).get("userErrors")
+
+        # Vendor and product type for Shopify's own reports (ShopifyQL groups
+        # sales by product_type and product_vendor). Printify publishes vendor
+        # "Printify" and a coarse type ("Home Decor"); the catalog product name
+        # is the last " · " part of our title. A failure here does not block
+        # checkout and does not stop the handle being marked patched.
+        want_type = _product_type_from_title(product.get("title") or "")
+        if want_type and (
+            product.get("vendor") != STORE_VENDOR
+            or product.get("productType") != want_type
+        ):
+            _admin_graphql(
+                """
+                mutation ($input: ProductInput!) {
+                  productUpdate(input: $input) { userErrors { message } }
+                }
+                """,
+                {"input": {"id": product_id, "vendor": STORE_VENDOR,
+                           "productType": want_type}},
+            )
 
         if SHOPIFY_HEADLESS_PUBLICATION_IDS:
             published = _admin_graphql(

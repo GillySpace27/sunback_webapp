@@ -14630,7 +14630,9 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
 
       var dateStr = dateInput.value || "custom";
       var wlStr = state.wavelength + "Å";
-      var title = "Solar " + wlStr + " — " + dateStr + " · " + product.name;
+      // " · " separates wavelength, date and product; the server reads the
+      // last part as the Shopify product type. No em dashes in buyer text.
+      var title = "Solar " + wlStr + " · " + dateStr + " · " + product.name.replace(/ \u2014 /g, ", ");
       var fname = "solar_" + dateStr + "_" + state.wavelength + "_hq.png";
 
       // Resolve the print file. Preferred path: the server composites it
@@ -15095,7 +15097,8 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
         var cta = document.getElementById("ckShopifyCta");
         if (!cta) return; // card dismissed / replaced — stop quietly
         fetchWithTimeout(API_BASE + "/api/printify/product/" + productId +
-            "/cart_url?variant_id=" + encodeURIComponent(variantIdForCheckout || ""), {}, 15000)
+            "/cart_url?variant_id=" + encodeURIComponent(variantIdForCheckout || "") +
+            _cartAttributionQuery(), {}, 15000)
           .then(function (r) { return r.json(); })
           .then(function (d) {
             if (d && d.status === "ready" && d.cart_url) {
@@ -15119,6 +15122,43 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
           .catch(function () { _ckUpgradeTimer = setTimeout(_tick, 15000); });
       }
       _ckUpgradeTimer = setTimeout(_tick, 8000);
+    }
+
+    // Where this buyer came from, read once at page load: utm_* from the
+    // landing URL, and a coarse "door". Sent to cart_url, which turns it into
+    // Shopify's ref and cart attributes (shown on the order). The look and
+    // the UTC moment ride along for line item properties, which the server
+    // sends only when enabled. Any failure yields "" and a plain link.
+    var _landingAttribution = (function () {
+      var out = {};
+      try {
+        var q = new URLSearchParams(location.search);
+        ["utm_source", "utm_medium", "utm_campaign"].forEach(function (k) {
+          var v = q.get(k);
+          if (v) out[k] = v.slice(0, 64);
+        });
+        var ref = "";
+        try { ref = document.referrer ? new URL(document.referrer).hostname : ""; } catch (_e) {}
+        if (q.get("d") && q.get("wl")) out.door = "film";
+        else if (/(^|\.)shop\.myheliogram\.com$|myshopify\.com$/.test(ref)) out.door = "shopify";
+        else if (/(^|\.)gilly\.space$/.test(ref)) out.door = "gilly-space";
+        else if (/(^|\.)myheliogram\.com$/.test(ref)) out.door = "site";
+        else if (ref) out.door = "referral";
+        else out.door = "direct";
+      } catch (_e) {}
+      return out;
+    })();
+    function _cartAttributionQuery() {
+      try {
+        var p = Object.assign({}, _landingAttribution);
+        if (state && state.editorFilter) p.look = /rhef/.test(state.editorFilter) ? "rhef" : "raw";
+        if (typeof _userTouchedTime !== "undefined" && _userTouchedTime) p.moment = _solarTimeValue();
+        var parts = [];
+        Object.keys(p).forEach(function (k) {
+          if (p[k]) parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(p[k]));
+        });
+        return parts.length ? "&" + parts.join("&") : "";
+      } catch (_e) { return ""; }
     }
 
     function pollShopifyUrl(printifyProductId, variantIdForCheckout) {
@@ -15158,6 +15198,7 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
             ? (API_BASE + "/api/printify/product/" + printifyProductId
                + "/cart_url?variant_id=" + encodeURIComponent(_vid))
             : (API_BASE + "/api/printify/product/" + printifyProductId + "/shopify-url");
+          if (_vid) _cartEndpoint += _cartAttributionQuery();
           fetchWithTimeout(
             _cartEndpoint,
             { method: "GET" },
