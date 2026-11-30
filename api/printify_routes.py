@@ -1893,7 +1893,9 @@ def _shopify_handle_from_printify(product: dict) -> Optional[str]:
     return s or None
 
 
-def _build_cart_url_sync(printify_product_id: str, variant_id: int) -> dict:
+def _build_cart_url_sync(printify_product_id: str, variant_id: int,
+                         attribution: Optional[dict] = None,
+                         properties: Optional[dict] = None) -> dict:
     """Look up the Shopify cart-permalink for a Printify variant.
 
     Returns a dict the route handler can return verbatim:
@@ -1931,25 +1933,41 @@ def _build_cart_url_sync(printify_product_id: str, variant_id: int) -> dict:
         return fallback
     return {
         "status": "ready",
-        "cart_url": cart_permalink(shopify_vid, quantity=1),
+        "cart_url": cart_permalink(shopify_vid, quantity=1,
+                                   attribution=attribution,
+                                   properties=properties),
         "source": "storefront-api",
     }
 
 
 @router.get("/product/{product_id}/cart_url")
-async def get_cart_url(product_id: str, variant_id: int, request: Request):
+async def get_cart_url(product_id: str, variant_id: int, request: Request,
+                       door: str = "", utm_source: str = "",
+                       utm_medium: str = "", utm_campaign: str = "",
+                       look: str = "", moment: str = ""):
     """One-shot lookup: given a Printify product + variant, return
     the Shopify cart-permalink the frontend should redirect to.
 
-    Query: variant_id (Printify variant ID — int).
+    Query: variant_id (Printify variant ID, int). Optional: door and
+    utm_* (attribution, carried to the order as ref and cart attributes)
+    and look and moment (line item properties, when enabled). The
+    permalink builder whitelists and caps every value.
     Response: { status: "ready"|"pending", cart_url, source }
     """
+    attribution = {"door": door, "utm_source": utm_source,
+                   "utm_medium": utm_medium, "utm_campaign": utm_campaign}
+    properties = {}
+    if look in ("raw", "rhef"):
+        properties["Look"] = "Enhanced" if look == "rhef" else "Original"
+    if re.fullmatch(r"\d{2}:\d{2}", moment or ""):
+        properties["Moment (UTC)"] = moment
     enforce_rate_limit(request, "printify_read", _PRINTIFY_READ_LIMIT, _PRINTIFY_READ_WINDOW)
     if not _PRINTIFY_ID_RE.match(product_id):
         raise HTTPException(status_code=400, detail="Invalid product_id format")
     try:
         result = await run_in_threadpool(
-            _build_cart_url_sync, product_id, int(variant_id)
+            _build_cart_url_sync, product_id, int(variant_id),
+            attribution, properties
         )
         return JSONResponse(content=result)
     except Exception as e:
