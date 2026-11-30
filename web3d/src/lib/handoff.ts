@@ -43,6 +43,7 @@ export function skySettings(s: { showStars: boolean; showConstellations: boolean
 }
 
 import { validProductId } from "./productId";
+import { campaignTags } from "./campaign";
 export { validProductId };
 
 export function buyUrl(
@@ -73,6 +74,10 @@ export function buyUrl(
   if (opts?.look) q.set("look", opts.look);
   if (opts?.form) q.set("form", opts.form);
   if (opts?.sky) Object.entries(opts.sky).forEach(([key, value]) => q.set(key, value ? "1" : "0"));
+  // Campaign tags from the film's own landing URL ride along, so a tagged link
+  // to the bare domain still reaches the store (and the Shopify order) with
+  // its source. The store reads the same three keys (_landingAttribution).
+  if (typeof window !== "undefined") campaignTags(window.location.search).forEach(([k, v]) => q.set(k, v));
   return `${ORIGINAL_SITE}${STORE_PATH}?${q.toString()}`;
 }
 
