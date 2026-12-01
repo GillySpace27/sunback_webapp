@@ -29,7 +29,7 @@ def fold(t: str) -> str:
 
 WIDTH = 512           # detailed engravings; below this the figures go mushy
 OUT_DIR = "public/art"
-UA = "myheliograph-art-builder/1.0 (https://myheliograph.com; gillygumption@gmail.com)"
+UA = "myheliogram-art-builder/1.0 (https://myheliogram.com; support@myheliogram.com)"
 API = "https://commons.wikimedia.org/w/api.php"
 
 # Historical plate names -> modern IAU ids. The cards predate the 1922 IAU list,
