@@ -12,6 +12,8 @@ const URL = `${import.meta.env.BASE_URL}models/sdo.glb`;
 const INFO_URL = "https://sdo.gsfc.nasa.gov/";
 const SDO_POS = new THREE.Vector3(3.1, -2.15, 4.2);
 const AIM_AT = SDO_POS.clone().multiplyScalar(2); // +Z (AIA cylinders) -> Sun (lookAt faces -Z)
+// touch screens have no hover, so the standing hint says "tap" there
+const TAP = typeof window !== "undefined" && window.matchMedia?.("(hover: none)").matches;
 const TARGET = 2.2; // largest dimension in world units (auto-fit handles native scale)
 
 function SDO() {
@@ -41,6 +43,9 @@ function SDO() {
   const outer = useRef<THREE.Group>(null!);
   const inner = useRef<THREE.Group>(null!);
   const [hover, setHover] = useState(false);
+  // A standing hint while the satellite is on screen: hover alone never told
+  // anyone it was clickable, and phones have no hover (Gilly, 2026-12-01).
+  const [shown, setShown] = useState(false);
   // materials collected once per model, so the per-frame opacity write doesn't
   // re-traverse the whole glTF scene graph every frame
   const mats = useRef<THREE.Material[]>([]);
@@ -70,6 +75,8 @@ function SDO() {
     if (!outer.current) return;
     const visible = fade > 0.01;
     outer.current.visible = visible;
+    const hint = fade > 0.5;
+    if (hint !== shown) setShown(hint);
     // onPointerOut never fires once the group flips invisible (R3F still
     // raycasts it), so a lingering hover would float the tooltip and keep the
     // pointer cursor over every later scene; clear it here (same guard as
@@ -108,6 +115,20 @@ function SDO() {
           <primitive object={model} />
         </group>
       </group>
+      {shown && !hover && (
+        // no distanceFactor: a fixed, readable size however far off SDO is
+        <Html position={[0, 1.4, 0]} center zIndexRange={[20, 0]} wrapperClass="sdo-html">
+          <a
+            href={INFO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="sdo-hint"
+            onMouseEnter={() => setHover(true)}
+          >
+            NASA's SDO took these images · {TAP ? "tap" : "click"} it ↗
+          </a>
+        </Html>
+      )}
       {hover && (
         <Html position={[0, 1.6, 0]} center distanceFactor={10} zIndexRange={[20, 0]} wrapperClass="sdo-html">
           <div className="sdo-tip" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>

@@ -598,7 +598,8 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
           document.body.appendChild(_bcInit);
         }
         _bcInit.style.setProperty("position", "fixed", "important");
-        _bcInit.style.setProperty("top", "max(8px, env(safe-area-inset-top, 0px))", "important");
+        // + the holiday banner's on-screen height (see the banner offset block)
+        _bcInit.style.setProperty("top", "calc(max(8px, env(safe-area-inset-top, 0px)) + var(--holiday-banner-offset, 0px))", "important");
         _bcInit.style.setProperty("left", "50%", "important");
         _bcInit.style.setProperty("transform", "translateX(-50%)", "important");
         _bcInit.style.setProperty("z-index", "52", "important");
@@ -16724,3 +16725,25 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
   else showHolidayBanner();
 })();
 // HOLIDAY-BANNER-END
+
+// The workflow breadcrumb (step pills + Start over) is fixed at the top of the
+// window, so while the holiday banner is on screen it sat on top of the
+// banner's text (Gilly, 2026-12-01). Publish how far the banner reaches into
+// the viewport as --holiday-banner-offset; the breadcrumb's CSS adds it to its
+// top, so it rides just under the banner and returns to the top once the
+// banner scrolls away. Zero while the banner is hidden.
+(function () {
+  var root = document.documentElement;
+  var last = -1;
+  function update() {
+    var el = document.getElementById("holidayBanner");
+    var h = el && !el.hidden ? Math.max(0, Math.round(el.getBoundingClientRect().bottom)) : 0;
+    if (h === last) return;
+    last = h;
+    root.style.setProperty("--holiday-banner-offset", h + "px");
+  }
+  window.addEventListener("scroll", update, { passive: true });
+  window.addEventListener("resize", update);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", update);
+  else update();
+})();
