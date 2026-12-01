@@ -61,6 +61,69 @@ function easedParam(progress: number) {
   return (i + smooth(f)) / (n - 1);
 }
 
+// Wheel framing. The aperture shot centres the wavelength wheel in the whole
+// frame, but the HUD (date, readout, wavelength chips, Look) sits over the
+// bottom of the frame, so the lower wedges (304, 335) were hidden behind it
+// (Gilly, 2026-12-01). During the wheel beat only, scale and lift the picture
+// in screen space (camera zoom + view offset, both 2D, so the composition and
+// the click raycast stay exact) to fit the wheel between the top chrome (and,
+// on phones, the beat title above it) and the top of the HUD. Off the beat
+// both are back at identity, so no other shot changes.
+const WHEEL_R = 3.0; // Heliograph OUTER
+const WHEEL_Z = -1.0; // Heliograph WHEEL_Z
+const TOP_PAD = 60; // px: clear of Start over / Skip to the store
+const GAP = 10; // px between the wheel and what bounds it
+
+function fitWheel(
+  cam: THREE.PerspectiveCamera,
+  size: { width: number; height: number },
+  progress: number,
+  cur: { zoom: number; dy: number }
+) {
+  // same window as the wheel's own fade (Heliograph.tsx)
+  const w = THREE.MathUtils.clamp(
+    Math.min((progress - 0.205) / 0.03, (0.3 - progress) / 0.04),
+    0,
+    1
+  );
+  let zoom = 1;
+  let dy = 0;
+  if (w > 0 && typeof document !== "undefined") {
+    const H = size.height;
+    const W = size.width;
+    let top = TOP_PAD;
+    let bottom = H - GAP;
+    const hud = document.querySelector(".hud");
+    if (hud) bottom = Math.min(bottom, hud.getBoundingClientRect().top - GAP);
+    // phones put the beat title above the wheel; desktop puts it to the side
+    const title = document.querySelector(".overlay-line--top");
+    if (title) {
+      const r = title.getBoundingClientRect();
+      if (r.height > 0 && r.left < W / 2 && r.right > W / 2) top = Math.max(top, r.bottom + GAP);
+    }
+    // never shrink the wheel to a sliver: below this it may run up behind
+    // the title, which is the lesser loss than wedges hidden by the HUD
+    const minR = Math.min(W, H) * 0.3;
+    if ((bottom - top) / 2 < minR) top = Math.max(TOP_PAD, bottom - 2 * minR);
+    const d = Math.max(0.1, cam.position.z - WHEEL_Z);
+    const r0 = (WHEEL_R / (d * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2))) * (H / 2);
+    const r1 = Math.max(0, (bottom - top) / 2);
+    const z1 = Math.min(1, r1 / Math.max(1, r0));
+    // move only as far as needed: a wheel that already fits stays centred
+    const r = r0 * z1;
+    const cy = THREE.MathUtils.clamp(H / 2, top + r, Math.max(top + r, bottom - r));
+    zoom = 1 + (z1 - 1) * w;
+    dy = (H / 2 - cy) * w;
+  }
+  if (Math.abs(zoom - cur.zoom) < 1e-4 && Math.abs(dy - cur.dy) < 0.05) return;
+  cur.zoom = zoom;
+  cur.dy = dy;
+  cam.zoom = zoom;
+  if (zoom === 1 && dy === 0) cam.clearViewOffset();
+  else cam.setViewOffset(size.width, size.height, 0, dy, size.width, size.height);
+  cam.updateProjectionMatrix();
+}
+
 export default function CameraRig() {
   const posCurve = useMemo(() => {
     const c = new THREE.CatmullRomCurve3(POS.map((p) => new THREE.Vector3(...p)));
@@ -77,6 +140,7 @@ export default function CameraRig() {
   const parallax = useRef(new THREE.Vector2());
   const drift = useRef(0);
   const scratch = useRef(new THREE.Vector3());
+  const fit = useRef({ zoom: 1, dy: 0 });
 
   useFrame((state, dt) => {
     const { progress, reducedMotion } = useStore.getState();
@@ -121,6 +185,7 @@ export default function CameraRig() {
     const aPos = 1 - Math.exp(-dt / 0.15);
     cam.position.lerp(scratch.current, reducedMotion ? 1 : aPos);
     cam.lookAt(tgt.current);
+    fitWheel(cam as THREE.PerspectiveCamera, state.size, progress, fit.current);
   });
 
   return null;

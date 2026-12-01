@@ -2953,7 +2953,9 @@ body.step-editor #configSection {
    + gap). */
 .workflow-breadcrumb {
   position: fixed;
-  top: max(8px, env(safe-area-inset-top, 0px));
+  /* + the holiday banner's on-screen height (solar-archive.js), so the pills
+     and Start over never cover the banner text */
+  top: calc(max(8px, env(safe-area-inset-top, 0px)) + var(--holiday-banner-offset, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 52;

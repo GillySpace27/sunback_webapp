@@ -730,6 +730,22 @@ body {
 .sdo-tip-link:hover {
   text-decoration: underline;
 }
+.sdo-hint {
+  pointer-events: auto;
+  display: block;
+  white-space: nowrap;
+  padding: 0.3rem 0.6rem;
+  font-size: var(--fs-micro);
+  letter-spacing: var(--track-flat);
+  color: #ffd9a0;
+  text-decoration: none;
+  background: rgba(10, 9, 8, 0.8);
+  border: 1px solid rgba(244, 239, 230, 0.2);
+  border-radius: 999px;
+}
+.sdo-hint:hover {
+  text-decoration: underline;
+}
 .swatch input {
   position: absolute;
   opacity: 0;
