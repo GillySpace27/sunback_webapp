@@ -1171,6 +1171,10 @@ body:has(.prologue) .skip-store { opacity: 0; pointer-events: none; }
 .data-credit-line {
   margin: 0;
 }
+/* The prologue (z-index 50) covers the whole screen, and the NASA/SDO credit
+   must stay visible on every screen, so lift the credit above it while the
+   prologue is mounted. */
+body:has(.prologue) .data-credit { z-index: 51; }
 /* The container stays click-through so it never steals a drag from the scene;
    only the links themselves take the pointer back. */
 .data-credit-legal {

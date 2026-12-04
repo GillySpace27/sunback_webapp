@@ -6634,6 +6634,20 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
           // Clock preview showed the top-left quadrant with the Sun shoved
           // into the corner (Gilly, 2026-08-26). Making the capture its own
           // reference keeps the frame self-consistent.
+          // panX/panY are stored in REFERENCE pixels. Swapping the reference
+          // from the flat frame (about 1024) to the 2048 capture left them
+          // pointing at the old centre, which is the top-left quadrant of the
+          // new image: the Matte Poster preview showed the Sun clipped into
+          // the lower-right corner (2026-12-04). Rescale them to the new
+          // reference so the framing carries over.
+          var _oldRef = state.originalImage;
+          if (_oldRef && _oldRef.naturalWidth && _oldRef.naturalHeight) {
+            if (state.panX != null) state.panX = state.panX * img.naturalWidth / _oldRef.naturalWidth;
+            if (state.panY != null) state.panY = state.panY * img.naturalHeight / _oldRef.naturalHeight;
+          } else {
+            state.panX = null;
+            state.panY = null;
+          }
           state.originalImage = img;
           state.jpgImage = img;
           state.rawBackendImage = img;
