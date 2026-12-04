@@ -703,7 +703,7 @@
       "id": "op-07-shopify-store-side-legal-policies",
       "title": "Add merchant-side Privacy/Terms/Refund/Shipping policy links inside Shopify (Shopify checkout requires its OWN policies, separate from our /privacy etc.)",
       "severity": "major",
-      "operator_action": "Shopify Admin \u2192 Settings \u2192 Policies \u2192 paste/author Refund policy, Privacy policy, Terms of service, Shipping policy (mirror the text from api/legal/*.html so they stay consistent \u2014 same entity 'Solar Archive (operated by Chris Gilly)', Colorado governing law, support gillygumption@gmail.com). Optionally also add the legal-page links to the store theme footer.",
+      "operator_action": "Shopify Admin \u2192 Settings \u2192 Policies \u2192 paste/author Refund policy, Privacy policy, Terms of service, Shipping policy (mirror the text from api/legal/*.html so they stay consistent \u2014 same entity 'Solar Archive (operated by Chris Gilly)', Colorado governing law, support support@myheliogram.com). Optionally also add the legal-page links to the store theme footer.",
       "recommendation": "VERIFY: In an incognito checkout on solar-archive.myshopify.com, confirm the footer shows Refund/Privacy/Terms/Shipping links and each opens populated content matching our pages. Cross-check entity name + support email match api/legal/privacy.html / refund.html to avoid contradictory terms across the two domains."
     },
     {

@@ -418,7 +418,7 @@ each return a `(verbatim feedback, one-line summary)` to me when done.
 
 ## Common gotchas after compression
 
-- The user's email is `gillygumption@gmail.com` (operator inbox).
+- The store's support address is `support@myheliogram.com` (personal inbox redacted 2026-12-03).
 - The Render web service is `solar-archive.onrender.com`.
 - Render is on the Standard plan ($25/mo) — no cold-start.
 - BETA_MODE is on; "Create on Shopify" is replaced with
