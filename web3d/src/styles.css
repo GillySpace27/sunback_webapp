@@ -1682,6 +1682,9 @@ body:has(.prologue) .data-credit { z-index: 51; }
 .pro-flame { fill: #ffd271; animation: pro-flicker 0.45s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
 .pro-balloon { animation: pro-bob 3.6s ease-in-out infinite alternate; }
 .pro-cap { animation: pro-float 4.8s ease-in-out infinite alternate; }
+.pro-star { fill: #ffe08a; animation: pro-twinkle 1.4s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 50%; }
+.pro-light { animation: pro-twinkle 0.8s ease-in-out infinite alternate; }
+.pro-snow { position: absolute; left: 0; top: 0; width: 2px; height: 2px; border-radius: 50%; pointer-events: none; animation: pro-snowfall 18s linear infinite; }
 /* Space: the blue drains out of the sky as we leave it. */
 .pro-space { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 2.6s ease; pointer-events: none; }
 .pro-stars {
@@ -1740,6 +1743,8 @@ body:has(.prologue) .data-credit { z-index: 51; }
 }
 .pro-chip:hover { background: rgba(8, 10, 22, 0.45); }
 .pro-chip[aria-checked="true"] { background: var(--ink); color: #14110c; border-color: var(--ink); }
+/* The small tree on the Christmas chip (Gilly, 2026-12-06). */
+.pro-chip-tree { width: 0.95em; height: 1.05em; margin-right: 0.35em; vertical-align: -0.12em; }
 .pro-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.8rem 1.2rem; }
 .pro-when { display: flex; align-items: center; gap: 0.6rem; font-size: var(--fs-label); letter-spacing: var(--track-caps); text-transform: uppercase; }
 .pro-when input {
@@ -1777,10 +1782,12 @@ body:has(.prologue) .data-credit { z-index: 51; }
 @keyframes pro-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes pro-flicker { from { transform: scaleY(0.85); opacity: 0.8; } to { transform: scaleY(1.08); opacity: 1; } }
 @keyframes pro-bob { from { transform: translateY(0); } to { transform: translateY(-14px); } }
+@keyframes pro-twinkle { from { opacity: 0.45; } to { opacity: 1; } }
+@keyframes pro-snowfall { from { transform: translateY(0); } to { transform: translateY(100vh); } }
 @keyframes pro-float { from { transform: translateY(0); } to { transform: translateY(-22px); } }
 @media (prefers-reduced-motion: reduce) {
   .pro-world, .pro-sun, .pro-stars, .pro-caption { transition-duration: 0.01s !important; }
-  .pro-flame, .pro-balloon, .pro-cap { animation: none; }
+  .pro-flame, .pro-balloon, .pro-cap, .pro-star, .pro-light, .pro-snow { animation: none; }
 }
 
 /* MH-18: left of "Start over", same quiet control family. */
