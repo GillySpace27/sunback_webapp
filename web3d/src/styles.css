@@ -1743,6 +1743,8 @@ body:has(.prologue) .data-credit { z-index: 51; }
 }
 .pro-chip:hover { background: rgba(8, 10, 22, 0.45); }
 .pro-chip[aria-checked="true"] { background: var(--ink); color: #14110c; border-color: var(--ink); }
+/* The small tree on the Christmas chip (Gilly, 2026-12-06). */
+.pro-chip-tree { width: 0.95em; height: 1.05em; margin-right: 0.35em; vertical-align: -0.12em; }
 .pro-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.8rem 1.2rem; }
 .pro-when { display: flex; align-items: center; gap: 0.6rem; font-size: var(--fs-label); letter-spacing: var(--track-caps); text-transform: uppercase; }
 .pro-when input {

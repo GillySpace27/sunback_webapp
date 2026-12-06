@@ -418,6 +418,14 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
                   if (o.id === "christmas" && !typed.current && maxDate) { setNote(""); setDate(lastChristmas(maxDate)); }
                 }}
               >
+                {o.id === "christmas" && (
+                  <svg className="pro-chip-tree" viewBox="0 0 16 18" aria-hidden="true">
+                    <path d="M8 2L13 9H10.5L14.5 15H1.5L5.5 9H3Z" fill="#3f9a5c" />
+                    <rect x="7" y="15" width="2" height="3" fill="#8a5a3a" />
+                    <circle cx="8" cy="2" r="1.6" fill="#ffd271" />
+                    <circle cx="6.2" cy="11.5" r="0.9" fill="#ff5f5f" /><circle cx="9.8" cy="12.8" r="0.9" fill="#7ab8ff" /><circle cx="8.6" cy="7.6" r="0.8" fill="#ffd271" />
+                  </svg>
+                )}
                 {o.label}
               </button>
             ))}
