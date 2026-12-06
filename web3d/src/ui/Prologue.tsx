@@ -22,6 +22,7 @@ const OCCASIONS: Occasion[] = [
   { id: "arrival", label: "New arrival", line: "The day they arrived.", sky: ["#2b3162", "#f5b9a8"] },
   { id: "memory", label: "In memory", line: "A day to remember them by.", sky: ["#161c3c", "#c98c6c"] },
   { id: "other", label: "Just because", line: "Your special day.", sky: ["#253a78", "#f2c58a"] },
+  { id: "christmas", label: "Christmas", line: "Christmas Day.", sky: ["#1b2a5c", "#c9d6ee"] },
 ];
 
 // The narration after "Begin". [start ms, phase, caption]. Phases drive CSS.
@@ -44,6 +45,13 @@ export const PROLOGUE_ENABLED = (() => {
   if (q.get("intro") === "1") return true;
   return !["d", "wl", "ch", "plate", "at"].some((k) => q.has(k)) && q.get("intro") !== "0";
 })();
+
+// The most recent Christmas the archive can print (the default date for that
+// chip until the visitor types one).
+const lastChristmas = (max: string) => {
+  const y = +max.slice(0, 4);
+  return `${y}-12-25` <= max ? `${y}-12-25` : `${y - 1}-12-25`;
+};
 
 const longDate = (d: string) =>
   new Date(d + "T12:00:00Z").toLocaleDateString(undefined, {
@@ -180,6 +188,25 @@ function Scene({ id }: { id: string }) {
           <circle cx="780" cy="404" r="9" /><circle cx="824" cy="404" r="9" />
         </g>
       );
+    case "christmas": {
+      // Gilly, 2026-12-06: a tree with lights, a star, presents and snow.
+      const lights: [number, number][] = [[786, 242], [812, 236], [770, 292], [798, 282], [828, 298], [752, 356], [782, 344], [816, 356], [846, 346], [804, 318]];
+      const colors = ["#ff6262", "#ffd271", "#7ad8ff", "#9dff9a"];
+      return (
+        <g>
+          {ground}
+          <rect x="790" y="382" width="20" height="30" />
+          <path d="M800 200L840 258H822L864 318H842L890 386H710L758 318H736L778 258H760Z" />
+          <path className="pro-star" d="M800 172L805 186L819 186L808 194L812 208L800 200L788 208L792 194L781 186L795 186Z" />
+          {lights.map(([cx, cy], i) => (
+            <circle key={i} className="pro-light" style={{ fill: colors[i % 4], animationDelay: `${(i * 0.37) % 1.6}s` }} cx={cx} cy={cy} r="6.5" />
+          ))}
+          <rect x="836" y="390" width="30" height="22" rx="2" /><rect x="870" y="398" width="20" height="14" rx="2" />
+          <rect x="722" y="394" width="26" height="18" rx="2" />
+          <Person k="christmas0" x={630} y={418} h={120} /><Person k="christmas1" x={680} y={416} h={76} raised />
+        </g>
+      );
+    }
     case "memory":
       return (
         <g>
@@ -203,6 +230,19 @@ function Scene({ id }: { id: string }) {
 }
 
 // A fixed field of stars as box-shadows on one element: one node, no canvas.
+// Falling snow, also one node: every flake is drawn twice, a screen apart, so
+// sliding the layer down one screen height loops without a seam.
+function useSnow(n: number) {
+  return useMemo(() => {
+    let seed = 11;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    return Array.from({ length: n }, () => {
+      const x = (rnd() * 100).toFixed(1), y = rnd() * 100, r = (rnd() * 1.6).toFixed(1), a = (0.5 + rnd() * 0.5).toFixed(2);
+      return [y, y - 100].map((v) => `${x}vw ${v.toFixed(1)}vh 1px ${r}px rgba(255,255,255,${a})`).join(",");
+    }).join(",");
+  }, [n]);
+}
+
 function useStars(n: number) {
   return useMemo(() => {
     let seed = 7;
@@ -241,6 +281,7 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
   const [leaving, setLeaving] = useState(false);
   const timers = useRef<number[]>([]);
   const stars = useStars(260);
+  const snow = useSnow(120);
   const sunRef = useRef<HTMLDivElement>(null);
   // Per-figure gender expression, chosen from a small menu over each figure
   // while the occasion is being picked.
@@ -324,6 +365,7 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
           </Figures.Provider>
         </svg>
       </div>
+      {phase === "choose" && occasion.id === "christmas" && <div className="pro-snow" aria-hidden="true" style={{ boxShadow: snow }} />}
       {phase === "choose" && menu && (
         <div
           className="pro-fig-menu"
@@ -371,7 +413,10 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
                 role="radio"
                 aria-checked={o.id === occasion.id}
                 className="pro-chip"
-                onClick={() => setOccasion(o)}
+                onClick={() => {
+                  setOccasion(o);
+                  if (o.id === "christmas" && !typed.current && maxDate) { setNote(""); setDate(lastChristmas(maxDate)); }
+                }}
               >
                 {o.label}
               </button>
