@@ -13,7 +13,7 @@ import { useStore, BEAT_STOPS, SPACES } from "../store";
 // itself renders once.
 //
 // The labels are the beats' own keys, title-cased. They are deliberately not
-// the poster copy ("One Sun, in eight kinds of light") — that is the line the beat
+// the poster copy ("One Sun, in eight kinds of light"): that is the line the beat
 // delivers, far too long for a tick, and repeating it here would steal the
 // reveal.
 const LABELS: Record<string, string> = {
