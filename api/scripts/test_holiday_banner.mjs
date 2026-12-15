@@ -13,13 +13,14 @@ const m = src.match(/\/\/ HOLIDAY-BANNER-BEGIN[\s\S]*?\/\/ HOLIDAY-BANNER-END/);
 assert.ok(m, "banner block markers not found");
 
 function run(search, nowMs) {
-  const el = { hidden: true, textContent: "" };
+  const el = { hidden: true, textContent: "", kids: [], appendChild(n) { this.kids.push(n); } };
   const RealDate = Date;
   const fakeDate = class extends RealDate {
     constructor(...a) { super(...(a.length ? a : [nowMs])); }
   };
   new Function("document", "location", "Date", m[0])(
-    { readyState: "complete", getElementById: () => el, addEventListener() {} },
+    { readyState: "complete", getElementById: () => el, addEventListener() {},
+      createElement: (tag) => ({ tag }), createTextNode: (t) => ({ text: t }) },
     { search }, fakeDate);
   return el;
 }
@@ -34,6 +35,13 @@ for (const [now, text] of [
   assert.strictEqual(el.hidden, text === null, now);
   assert.strictEqual(el.textContent, text ?? "", now);
 }
+// The gift card window links the Shopify gift card product; the sale window has no link.
+const GIFT = "https://shop.myheliogram.com/products/my-heliogram-gift-card";
+const link = (el) => el.kids.find((k) => k.tag === "a");
+assert.strictEqual(link(o("2026-11-30T12:00:00")), undefined);
+const a = link(o("2026-12-14T19:00:00"));
+assert.ok(a && a.href.startsWith(GIFT + "?"), "gift card window has no gift card link");
+assert.strictEqual(a.textContent, "Buy a gift card");
 // Real clock path: 2026-12-04T23:30 MST = 2026-12-05T06:30Z (still window 1, Denver time).
 assert.strictEqual(run("", Date.UTC(2026, 11, 5, 6, 30)).textContent, T1);
 assert.strictEqual(run("", Date.UTC(2026, 11, 5, 7, 30)).textContent, T2);
