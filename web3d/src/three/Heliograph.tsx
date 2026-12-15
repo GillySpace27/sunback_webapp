@@ -3,7 +3,7 @@ import { useFrame, ThreeEvent } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { useStore } from "../store";
-import { CHANNELS } from "../data/wavelengths";
+import { CHANNELS, DEFAULT_CHANNEL } from "../data/wavelengths";
 import { useWheelTextures } from "../hooks/useWheelTextures";
 
 // The filter wheel: the day's Sun in every wavelength, as a clean palette. A
@@ -14,7 +14,21 @@ const INNER = 1.6; // ring hole sits OUTSIDE the 3D Sun's silhouette (whole disk
 const OUTER = 3.0;
 const DISC_UV = 0.31; // solar-disk radius in the thumb's UV space (FOV ~3072")
 const WHEEL_Z = -1.0; // in front of the 3D sphere, which shows through the hole
-// Selection remains stable until the visitor chooses a wavelength.
+// The beat shuffles through the channels until the visitor picks one.
+//
+// Restored 2026-12-15 (Gilly: "re-enable the randomly selecting different
+// wavelengths for effect, that settles when one is clicked"). It was removed
+// in 0d8d393 by an unreviewed WIP checkpoint, not by a decision. The original
+// reason still holds: with the sphere fixed on one wavelength the beat says
+// "one Sun, eight kinds of light" while showing one.
+//
+// Random, not in wheel order, and never the same channel twice in a row.
+// It runs on stageChannel, NOT setChannel: this is the film showing the
+// options, not the visitor choosing one, so it must not silence the "pick a
+// light" nudge or masquerade as a preference. The first real pick
+// (setChannel, from the wheel or the radio group) sets channelChosen and the
+// shuffle stops on that pick.
+const CYCLE_SECONDS = 1.35;
 
 function ringWedge(a0: number, a1: number) {
   const shape = new THREE.Shape();
@@ -79,6 +93,7 @@ export default function Heliograph() {
     });
   }, []);
 
+  const cycleT = useRef(0);
   useFrame((_, dt) => {
     const { channel: ch, progress } = useStore.getState();
     // the camera only frames the wheel centered near the aperture dwell (~0.22–
@@ -124,7 +139,28 @@ export default function Heliograph() {
       const z = (selected ? 0.14 : hot ? 0.08 : 0) * fade;
       m.position.z += (z - m.position.z) * aZ;
     }
-    // The wavelength is a purchase choice; change it only on user input.
+    // Shuffle only while the wheel is up, nobody has chosen, motion is
+    // welcome, and the look is Original. All eight wheel thumbs are already in
+    // memory (useWheelTextures loads them at mount), so a step is a texture
+    // swap. Enhanced is excluded because every channel change there asks the
+    // origin to render an RHEF preview, and a shuffle would queue eight.
+    const st = useStore.getState();
+    if (fade > 0.9 && !st.channelChosen && !st.reducedMotion && st.look === "raw") {
+      cycleT.current += dt;
+      if (cycleT.current >= CYCLE_SECONDS) {
+        cycleT.current = 0;
+        const n = CHANNELS.length;
+        st.stageChannel((ch + 1 + Math.floor(Math.random() * (n - 1))) % n);
+      }
+    } else {
+      cycleT.current = 0;
+      // Left the beat without choosing? Put it back where the film staged it,
+      // so the wavelength (a real purchase parameter) is never whatever the
+      // shuffle happened to show when they scrolled away.
+      if (fade <= 0.01 && !st.channelChosen && ch !== DEFAULT_CHANNEL) {
+        st.stageChannel(DEFAULT_CHANNEL);
+      }
+    }
     group.current.visible = fade > 0.01;
     // the invisible wheel is still raycast by R3F, so clear any hover that
     // lingers (or fires) once we've left the aperture beat — no tooltip in the

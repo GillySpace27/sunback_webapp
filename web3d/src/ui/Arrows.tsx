@@ -22,7 +22,7 @@ export default function Arrows() {
       const prev = prevs.length ? prevs[prevs.length - 1] : undefined;
       targets.current = { prev, next };
       // Pulse "next" until a date is actually picked, all the way through the
-      // surface beat (0.10-0.22) where the date control now lives. Before it,
+      // first slice (0-0.22) where the date control lives. Before it,
       // the pulse is pointing at the ask; during it, the ask is on screen and
       // unanswered. It stops the moment they choose, so it never nags someone
       // who has already done the thing.

@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useStore, spaceAt, SpaceKey, SPACES } from "../store";
 
-// Camera scrubs a spline through the nine spaces, one control point per space.
+// Camera scrubs a spline through the eight spaces, one control point per space.
 // Composition is deliberately off-center at the threshold (the Sun sits on a
 // third, black breathing above); the path then flies from the Sun at the origin
 // down to the Room far along -Z, so the light literally travels to the wall.
@@ -13,7 +13,6 @@ import { useStore, spaceAt, SpaceKey, SPACES } from "../store";
 // behind the Sun.
 const POS: [number, number, number][] = [
   [1.5, 0.95, 9.0], // threshold — larger Sun, pulled toward center-left to close the dead gulf under the headline
-  [0, 0, 3.0], // surface — push in, awe
   [0, 0, 7.4], // aperture — pull back so the wheel reads as a full ring, clear of the title
   [3.0, -1.2, 34.0], // crossing — pulled back toward the viewer: Sun small+far, Earth near, beam
   [5.5, -5.9, 42.0], // sky — standing back in the field, the whole log cabin in view
@@ -24,7 +23,6 @@ const POS: [number, number, number][] = [
 ];
 const TGT: [number, number, number][] = [
   [0.72, 0.46, 0], // sun sits on the lower-left third, but nearer center so it and the headline read as one composition
-  [0, 0, 0],
   [0, 0, 0], // aperture — the wheel around the Sun
   [5.7, -3.8, 17], // crossing — frame Earth's sun-facing limb (where we descend), Sun off to the side
   [5.4, -6.7, 24.6], // sky — the cabin sitting in the field, mountains behind
@@ -36,7 +34,6 @@ const TGT: [number, number, number][] = [
 
 const REACT: Record<SpaceKey, number> = {
   threshold: 0.3,
-  surface: 0.4,
   crossing: 0.1,
   aperture: 0.18, // keep the wheel centered/stable, not drifting with the cursor
   sky: 0.15, // a gentle up-look; too much parallax here reads as a wobble
