@@ -396,7 +396,7 @@ export function spaceCenters(): number[] {
   });
 }
 
-// The best-framed moment of each of the nine beats, in order. The timeline arrows
+// The best-framed moment of each of the eight beats, in order. The timeline arrows
 // step through THESE (not the geometric slice centers) so the whole film — every
 // beat at its intended composition — is reachable scroll-free. Keep in sync with
 // the camera dwell + copy peaks (aperture peaks at its start, Earth after it slides
@@ -405,7 +405,16 @@ export function spaceCenters(): number[] {
 // final control point from 0.93 (easedParam saturates at the last space), so
 // moving the rest position down the page costs no camera motion at all and
 // lands the visitor on the film's closing card instead of just above it.
-export const BEAT_STOPS = [0.02, 0.16, 0.235, 0.45, 0.585, 0.69, 0.82, 0.885, 0.99];
+// 0.16 (the old "surface" beat) is gone: Gilly, 2026-12-15, the date on the
+// first frame now hands straight to the wavelength wheel.
+export const BEAT_STOPS = [0.02, 0.235, 0.45, 0.585, 0.69, 0.82, 0.885, 0.99];
+
+// ?at=<index> deep links were written against the NINE-beat film, and the
+// store's "see it dimensional" link (api/solar-archive.js, frozen) still sends
+// at=1 for the surface beat. Indices are read against this legacy table so no
+// link that already exists lands one beat late; old 1 (surface) maps to the
+// wavelength wheel, the beat that now follows the first frame.
+export const AT_STOPS = [BEAT_STOPS[0], BEAT_STOPS[1], ...BEAT_STOPS.slice(1)];
 
 // Dev-only handle for driving progress in tests (stripped from prod builds),
 // EXCEPT in ?plate=1 mode: render-plate.mjs — the print-master renderer, run
@@ -418,8 +427,8 @@ if ((import.meta.env.DEV || isPlateMode) && typeof window !== "undefined") {
   (window as unknown as { __store?: unknown }).__store = useStore;
 }
 
-// The nine spaces, as progress thresholds. Ordered as one journey home: the
-// Sun (hero -> awe -> choose the light), then out across the dark to Earth lit
+// The eight spaces, as progress thresholds. Ordered as one journey home: the
+// Sun (hero -> choose the light), then out across the dark to Earth lit
 // by a sunbeam, then DOWN to the surface (the same star, from your own backyard
 // sky), then in backwards through a window to the home where the print
 // materializes on the wall. Aperture sits BEFORE the crossing so you aim the
@@ -427,7 +436,11 @@ if ((import.meta.env.DEV || isPlateMode) && typeof window !== "undefined") {
 // god-ray reaching Earth gets a beat to breathe before you land.
 export const SPACES = [
   { key: "threshold", start: 0.0 },
-  { key: "surface", start: 0.1 },
+  // "surface" (0.10, "The light that lit your day.") was removed on
+  // 2026-12-15 (Gilly: the second beat confused people). Every later start is
+  // unchanged, so the threshold slice simply runs on to 0.22 and the many
+  // progress literals keyed to the aperture window (0.19, 0.205, 0.22, 0.30)
+  // still mean what they meant.
   { key: "aperture", start: 0.22 },
   { key: "crossing", start: 0.37 },
   { key: "sky", start: 0.53 },

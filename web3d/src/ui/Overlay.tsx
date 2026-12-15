@@ -52,8 +52,9 @@ const COPY: Record<string, { line: string }> = {
   // threshold has NO copy on purpose. The masthead carries the name, tagline
   // and pitch at the top of the page now, so a second headline over the same
   // frame was two competing hero statements at once. The first line that
-  // animates is "The light that lit your day", once the camera is already in.
-  surface: { line: "The light that lit your day." },
+  // animates is the wavelength wheel's. "The light that lit your day" had its
+  // own beat between the two and people found it confusing, so the date on
+  // the first frame now hands straight to the wheel (Gilly, 2026-12-15).
   // Not "Choose your wavelength": the wheel this beat frames is an
   // illustration, and a command implied the wedges were tappable (they are
   // not; the real controls live in the customizer drawer). Descriptive line

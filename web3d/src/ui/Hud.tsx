@@ -191,8 +191,15 @@ export default function Hud() {
 
       {/* Wavelength: screen-reader/keyboard only. See the header comment — the
           3D wheel is the visual selector, this is what makes it operable
-          without a pointer. */}
-      <div className={wheelOnScreen ? "wavelength-palette" : "visually-hidden"} role="radiogroup" aria-label="Wavelength">
+          without a pointer.
+          The row of eight tiles is hidden by default again (Gilly,
+          2026-12-15: "let the individual tiles in the toolbar at the bottom
+          be hidden by default"); a WIP checkpoint (0d8d393) had made it
+          visible under the wheel, a second copy of the same choice. While the
+          wheel is up the row shows itself only when keyboard focus is inside
+          it (.wavelength-palette--tucked), so a keyboard user still sees what
+          they are choosing. */}
+      <div className={wheelOnScreen ? "wavelength-palette wavelength-palette--tucked" : "visually-hidden"} role="radiogroup" aria-label="Wavelength">
         {CHANNELS.map((ch, i) => (
           <label key={ch.angstrom}>
             <input

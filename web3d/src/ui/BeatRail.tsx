@@ -4,7 +4,7 @@ import { useStore, BEAT_STOPS, SPACES } from "../store";
 // Where you are in the film, and a way to get anywhere in it.
 //
 // The arrows already step beat to beat, but they answer "what's next?", never
-// "how much of this is there, and where am I in it?". A nine-beat scroll film
+// "how much of this is there, and where am I in it?". An eight-beat scroll film
 // with no position indicator asks the visitor to trust that it ends.
 //
 // Written imperatively for the same reason Arrows is: `progress` ticks at
@@ -13,12 +13,11 @@ import { useStore, BEAT_STOPS, SPACES } from "../store";
 // itself renders once.
 //
 // The labels are the beats' own keys, title-cased. They are deliberately not
-// the poster copy ("The light that lit your day") — that is the line the beat
+// the poster copy ("One Sun, in eight kinds of light") — that is the line the beat
 // delivers, far too long for a tick, and repeating it here would steal the
 // reveal.
 const LABELS: Record<string, string> = {
   threshold: "Your date",
-  surface: "The Sun",
   aperture: "Eight lights",
   crossing: "The crossing",
   sky: "Your sky",
@@ -50,7 +49,7 @@ export default function BeatRail() {
         el.classList.toggle("is-active", i === active);
         el.classList.toggle("is-done", i < active);
         // aria-current is the accessible half of the same fact; without it the
-        // rail is a list of nine identical-sounding buttons to a screen reader.
+        // rail is a list of eight identical-sounding buttons to a screen reader.
         if (i === active) el.setAttribute("aria-current", "step");
         else el.removeAttribute("aria-current");
       });

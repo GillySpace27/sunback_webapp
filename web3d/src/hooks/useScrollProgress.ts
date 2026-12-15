@@ -1,15 +1,16 @@
 import { useEffect } from "react";
 import Lenis from "lenis";
-import { useStore, BEAT_STOPS, SPACES } from "../store";
+import { useStore, AT_STOPS, BEAT_STOPS, SPACES } from "../store";
 
-// ?at=<0-based beat index>: which beat an incoming link wants to land on.
+// ?at=<0-based beat index>: which beat an incoming link wants to land on,
+// counted in the legacy nine-beat numbering (see AT_STOPS in store.ts).
 // Read once at module scope so it cannot change under a re-render.
 const AT_BEAT = (() => {
   if (typeof window === "undefined") return null;
   const raw = new URLSearchParams(window.location.search).get("at");
   if (raw === null) return null;
   const i = Number(raw);
-  return Number.isInteger(i) && i >= 0 && i < BEAT_STOPS.length ? i : null;
+  return Number.isInteger(i) && i >= 0 && i < AT_STOPS.length ? i : null;
 })();
 
 // Lenis smooth-scroll → single normalized progress (0..1) in the store.
@@ -71,7 +72,7 @@ export function useScrollProgress() {
         // The date beat HOLDS you inside its own slice until the date is set.
         //
         // This is the "strong nudge" (Gilly, 2026-08-23), not a scroll lock:
-        // anywhere inside the surface beat, coming to rest returns you to its
+        // anywhere inside the date beat, coming to rest returns you to its
         // framed moment where the date control is. Scroll past the beat and it
         // lets go completely. A hard gate reads as a broken page and traps
         // keyboard and screen-reader users at a control nobody announced.
@@ -83,10 +84,13 @@ export function useScrollProgress() {
         // membership is also the honest rule — it holds you within one beat and
         // never drags you backwards across a boundary you deliberately crossed.
         const undated = !useStore.getState().dateChosen;
-        const inDateBeat = p >= SPACES[1].start && p < SPACES[2].start;
+        //
+        // The date lives on the first frame (threshold) since the surface
+        // beat was removed (Gilly, 2026-12-15), so the hold is that slice now.
+        const inDateBeat = p < SPACES[1].start;
         if (undated && inDateBeat) {
-          if (Math.abs(BEAT_STOPS[1] - p) > 0.004) {
-            lenis.scrollTo(BEAT_STOPS[1] * limit, { duration: 0.55 });
+          if (Math.abs(BEAT_STOPS[0] - p) > 0.004) {
+            lenis.scrollTo(BEAT_STOPS[0] * limit, { duration: 0.55 });
           }
           return;
         }
@@ -156,7 +160,7 @@ export function useScrollProgress() {
     const tryLand = () => {
       if (landed || lenis.limit <= 0) return;
       landed = true;
-      lenis.scrollTo(BEAT_STOPS[AT_BEAT as number] * lenis.limit, { immediate: true });
+      lenis.scrollTo(AT_STOPS[AT_BEAT as number] * lenis.limit, { immediate: true });
     };
 
     // Only settle after input the VISITOR produced. Without this the
