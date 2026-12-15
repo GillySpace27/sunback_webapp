@@ -1725,6 +1725,28 @@ body:has(.prologue) .data-credit { z-index: 51; }
    a window drag) changes 100vh, and a live transition would sweep the hidden
    Sun down through the scene. */
 .prologue[data-phase="choose"] :is(.pro-world, .pro-sun, .pro-stars, .pro-caption) { transition: none; }
+/* The handoff (Gilly, 2026-12-15, Option B): the film's 3D camera flies the
+   last leg. The sky drains to transparent over the live canvas, so the stars
+   are the film's own; the white disc settles onto the 3D Sun, which is the
+   same size and place at that moment, and fades into it. Nothing here moves
+   after that: the camera does (three/CameraRig.tsx, lib/introFlight.ts). */
+.prologue[data-mode="handoff"] { background: transparent; }
+.prologue[data-mode="handoff"] :is(.pro-space, .pro-stars) { display: none; }
+.prologue[data-mode="handoff"]:is([data-phase="fly"], [data-phase="arrive"]) .pro-world {
+  opacity: 0;
+  transition: transform 2.8s cubic-bezier(0.65, 0, 0.35, 1), opacity 2.2s ease;
+}
+.prologue[data-mode="handoff"]:is([data-phase="fly"], [data-phase="arrive"]) .pro-sun {
+  opacity: 0;
+  transition: transform 1.3s cubic-bezier(0.45, 0, 0.55, 1), left 1.3s ease, top 1.3s ease, box-shadow 1.3s ease, opacity 1.1s ease 0.5s;
+}
+.prologue[data-mode="handoff"]:is([data-phase="fly"], [data-phase="arrive"]) .pro-sun img { opacity: 0; }
+/* The film's controls wait for the landing, then fade in. The NASA/SDO credit
+   is never hidden. An animation, not an opacity rule, so each control's own
+   inline opacity is what it fades up to. */
+body:has(.prologue[data-hide-chrome]) main > :not(.data-credit) { visibility: hidden; }
+body:has(.prologue[data-chrome-in]) main > :not(.data-credit) { animation: pro-chrome-in 0.9s ease backwards; }
+@keyframes pro-chrome-in { from { opacity: 0; } }
 /* Words */
 .pro-caption {
   position: absolute; left: 0; right: 0; top: 30%; margin: 0; padding: 0 1.5rem;
