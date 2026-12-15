@@ -30,7 +30,7 @@ type Phase = "choose" | "name" | "pan" | "fly" | "arrive";
 const SCRIPT: [number, Phase, string][] = [
   [0, "name", "@line"],
   [3200, "pan", "Every photo from that day was lit by one star."],
-  [5600, "pan", "And a NASA spacecraft was taking its picture."],
+  [5600, "pan", "And a spacecraft was taking its picture."],
   [8200, "pan", "Let’s go there."],
   [9600, "fly", "Light makes this trip in eight minutes."],
   [12600, "arrive", ""],
