@@ -45,5 +45,9 @@ if (mod) {
   assert.strictEqual(holidayLine(new Date(Date.UTC(2026, 11, 5, 7, 30))), T2);
   assert.strictEqual(holidayLine(new Date(Date.UTC(2026, 10, 26, 12, 0))), null);
   assert.strictEqual(holidayLine(new Date(Date.UTC(2026, 11, 25, 12, 0))), null);
+  // The gift card line links the Shopify gift card product, as the store banner does.
+  const gw = mod.holidayWindow(new Date(Date.UTC(2026, 11, 15, 2, 0)));
+  assert.ok(gw && gw.link && gw.link.href.startsWith("https://shop.myheliogram.com/products/my-heliogram-gift-card?"),
+    "film gift card line has no gift card link");
   console.log("test_film_campaign: OK");
 }

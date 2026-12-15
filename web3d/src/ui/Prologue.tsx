@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { sunOnScreen } from "../lib/sunOnScreen";
-import { holidayLine } from "../lib/campaign";
+import { holidayWindow } from "../lib/campaign";
 
 // The cinematic starter (Gilly, 2026-09-29): start on Earth at the occasion,
 // name the day, tilt up to the Sun, fly to it, and land on the film's own
@@ -265,7 +265,7 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
   // The note shows only when the visitor's own typed date was moved, not when
   // the default date follows the frontier before they have touched it.
   const [note, setNote] = useState("");
-  const sale = useMemo(() => holidayLine(new Date()), []);
+  const sale = useMemo(() => holidayWindow(new Date()), []);
   const typed = useRef(false);
   useEffect(() => {
     if (date && date > maxDate) {
@@ -439,7 +439,12 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
               Begin
             </button>
           </div>
-          {sale && <p className="pro-range pro-sale">{sale}</p>}
+          {sale && (
+            <p className="pro-range pro-sale">
+              {sale.text}
+              {sale.link && <> <a className="pro-sale-link" href={sale.link.href}>{sale.link.label}</a></>}
+            </p>
+          )}
           {note && <p className="pro-range pro-note-live" role="status">{note}</p>}
           <p className="pro-range">Any day from {shortDate(minDate)} to {shortDate(maxDate)}. The observatory’s archive runs about a week behind.</p>
         </div>

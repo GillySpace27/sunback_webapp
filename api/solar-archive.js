@@ -16704,13 +16704,16 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
 // HOLIDAY-BANNER-BEGIN (self-contained; api/scripts/test_holiday_banner.mjs reads this block)
 // Date-gated banner. Windows are America/Denver wall-clock strings, compared as
 // strings. Hidden outside every window. ?bannerNow=YYYY-MM-DDTHH:MM:SS overrides
-// the clock for checking. Text goes in with textContent only.
+// the clock for checking. Text goes in with textContent only. A window may carry
+// a link (href, label), added as an <a> after the text: the gift card window
+// links the Shopify gift card product (Gilly, 2026-12-14).
 (function () {
   var WINDOWS = [
     { from: "2026-11-27T00:00:00", to: "2026-12-04T23:59:59",
       text: "20% off everything through Friday, Dec 4. Order by then for Christmas delivery in the US." },
     { from: "2026-12-05T00:00:00", to: "2026-12-24T23:59:59",
-      text: "Too late for a print by Christmas? Give a gift card and let them choose their day." },
+      text: "Too late for a print by Christmas? Give a gift card and let them choose their day.",
+      link: { href: "https://shop.myheliogram.com/products/my-heliogram-gift-card?utm_source=myheliogram&utm_medium=banner&utm_campaign=holiday26&utm_content=store", label: "Buy a gift card" } },
   ];
   function denverNow(date) {
     var p = {};
@@ -16720,9 +16723,9 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
     }).formatToParts(date).forEach(function (x) { p[x.type] = x.value; });
     return p.year + "-" + p.month + "-" + p.day + "T" + p.hour + ":" + p.minute + ":" + p.second;
   }
-  function bannerTextFor(now) {
+  function bannerFor(now) {
     for (var i = 0; i < WINDOWS.length; i++) {
-      if (now >= WINDOWS[i].from && now <= WINDOWS[i].to) return WINDOWS[i].text;
+      if (now >= WINDOWS[i].from && now <= WINDOWS[i].to) return WINDOWS[i];
     }
     return null;
   }
@@ -16732,8 +16735,18 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
     var now = null;
     try { now = new URLSearchParams(location.search).get("bannerNow"); } catch (e) {}
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(now || "")) now = denverNow(new Date());
-    var text = bannerTextFor(now);
-    if (text) { el.textContent = text; el.hidden = false; } else { el.hidden = true; }
+    var w = bannerFor(now);
+    if (!w) { el.hidden = true; return; }
+    el.textContent = w.text;
+    if (w.link) {
+      var a = document.createElement("a");
+      a.className = "holiday-banner-link";
+      a.href = w.link.href;
+      a.textContent = w.link.label;
+      el.appendChild(document.createTextNode(" "));
+      el.appendChild(a);
+    }
+    el.hidden = false;
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", showHolidayBanner);
   else showHolidayBanner();

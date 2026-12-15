@@ -8431,6 +8431,7 @@ a.confirm-modal-btn.hidden { display: none; }
   border-bottom: 1px solid var(--accent-sun);
 }
 .holiday-banner[hidden] { display: none; }
+.holiday-banner-link { color: var(--accent-sun); font-weight: 700; text-decoration: underline; white-space: nowrap; }
 @media (max-width: 600px) {
   .holiday-banner { padding: 6px 12px; font-size: 0.8rem; }
 }
