@@ -2270,6 +2270,8 @@ app.include_router(feedback_routes.catalog_router, prefix="/api")
 
 from api import stats_routes
 app.include_router(stats_routes.router, prefix="/api")
+from api import shopify_webhook_routes
+app.include_router(shopify_webhook_routes.router, prefix="/api")
 
 # --- Asynchronous HQ generation endpoints ---
 from fastapi import BackgroundTasks, HTTPException, APIRouter  # duplicate import kept (MH-7) # noqa: F811

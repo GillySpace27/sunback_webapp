@@ -1353,9 +1353,13 @@ async def store_config():
     can run through the full editor flow without triggering real
     Printify orders (each of which would bill the operator the
     wholesale cost + shipping)."""
+    from api import order_regen
     return JSONResponse(content={
         "shopify_store_domain": SHOPIFY_STORE_DOMAIN,
         "beta_mode": _is_beta_mode(),
+        # Checkout decouple (api/order_regen.py): true only when the flag is
+        # on and the paid-order webhook can be verified.
+        "checkout_decouple": order_regen.enabled(),
     })
 
 
@@ -1724,6 +1728,18 @@ async def checkout(request: Request):
         # catalog. Trust the explicit flag; fall back to the tag marker.
         personalized = bool(body.get("personalized")) or ("personalized" in (tags or []))
 
+        # Checkout decouple: the image is the preview and the recipe says how
+        # to rebuild the full-resolution print after payment (order_regen).
+        decouple_recipe = None
+        if body.get("decouple_recipe") is not None:
+            from api import order_regen
+            if not order_regen.enabled():
+                raise HTTPException(status_code=409, detail="Fast checkout is off; reload the page.")
+            decouple_recipe = order_regen.clean_recipe(body.get("decouple_recipe"))
+            if decouple_recipe is None or personalized:
+                raise HTTPException(status_code=400, detail="This design cannot use fast checkout.")
+            design_hash = ""  # never share a placeholder product between orders
+
         if not image_base64 and not image_url:
             raise HTTPException(status_code=400, detail="Missing image_base64 or image_url")
         # Only our own staged assets may be referenced (never a caller-
@@ -1741,6 +1757,16 @@ async def checkout(request: Request):
             price, position, tags, image_url,
             design_hash, personalized,
         )
+        if decouple_recipe is not None:
+            pid = str(result.get("printify_product_id") or "")
+            try:
+                order_regen.save_intent(pid, decouple_recipe)
+            except Exception as e:
+                # Without the recipe a paid order could not be rebuilt, so
+                # the buyer must not reach Shopify with this product.
+                _log(f"[checkout] decouple intent save failed for {pid}: {e}")
+                return JSONResponse(status_code=500, content={"detail": "Checkout failed: could not save the print recipe."})
+            _log(f"[checkout] decouple intent saved for {pid}")
         return JSONResponse(content=result)
 
     except HTTPException:
