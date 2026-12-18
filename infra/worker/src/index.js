@@ -23,6 +23,10 @@
 //       polls pass through).
 //
 // The cron trigger runs the Printify stale-draft sweep — see scheduled().
+// Two more cron triggers run the site watch and the daily funnel digest
+// (./monitor.js).
+
+import { CRON_DIGEST, CRON_SITE_WATCH, runDigest, runSiteWatch } from "./monitor.js";
 
 const IMMUTABLE_EXT = /\.(png|jpe?g|webp|gif|svg|avif)$/i;
 
@@ -186,7 +190,18 @@ export default {
     return secure(await handle(request, env, ctx));
   },
 
-  async scheduled(_event, env, ctx) {
+  async scheduled(event, env, ctx) {
+    const cron = event && event.cron;
+    if (cron === CRON_SITE_WATCH) {
+      ctx.waitUntil(runSiteWatch(env).then(
+        (r) => console.log(`site watch: ${r.problems.length ? r.problems.join("; ") : "ok"}`),
+        (e) => console.log(`site watch failed (${(e && e.name) || "error"})`)));
+      return;
+    }
+    if (cron === CRON_DIGEST) {
+      ctx.waitUntil(runDigest(env));
+      return;
+    }
     // Reap abandoned [MOCKUP] Printify drafts. The held connection keeps
     // the scale-to-zero origin awake for the sweep; the TTL logic is
     // idempotent so retries/overlaps converge.

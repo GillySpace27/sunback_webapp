@@ -350,6 +350,53 @@ API version independently, so decide which actually broke before rolling
 either — and remember `public/` ships whatever `web3d/dist` held at build
 time.
 
+## Site watch and funnel emails
+
+Two things email the operator (2026-12-18). Both send through Resend
+(resend.com), so a Resend API key is needed first.
+
+- **Site watch** (`infra/worker/src/monitor.js`, Worker cron every 10
+  minutes): checks that the Worker serves `/store/` and that the API answers
+  `/api/health` (30 s per try, one retry, so a cold Fly wake is not an
+  outage). Emails when the site is down and again when it is back. Each check
+  is a request to Fly, so it wakes a stopped machine every 10 minutes; the
+  effect on the Fly bill is not measured.
+- **Funnel counts** (`api/funnel_routes.py`): one count per step per UTC day
+  from the film, the store and the Shopify paid-order webhook, with no cookie
+  or visitor id. A daily digest email at 14:07 UTC (Worker cron) lists the
+  counts and warns when a step with at least `FUNNEL_ALERT_MIN` (default 5)
+  visits is followed by one with none. A checkout that fails in the browser
+  emails at once, at most once an hour. `GET /api/funnel/admin/summary` with
+  `X-Admin-Key` returns the counts.
+
+Setup, each step Gilly's:
+
+1. Make a Resend API key. Without a verified domain Resend sends from
+   `onboarding@resend.dev` and, on the free plan, only to the address the
+   Resend account was made with (UNCHECKED: read Resend's current limits).
+2. Fly prod: `fly secrets set --stage -a myheliograph-api RESEND_API_KEY=...
+   ALERT_EMAIL=...`. `ALERT_EMAIL` falls back to `FEEDBACK_NOTIFY_EMAIL`;
+   with `ALERT_EMAIL` set, fast-checkout order alerts (api/order_regen.py)
+   are emailed too.
+3. Worker: `npx wrangler secret put RESEND_API_KEY` and
+   `npx wrangler secret put ALERT_EMAIL` in `infra/worker`.
+4. Optional but recommended: a KV namespace for the site watch's memory,
+   `npx wrangler kv namespace create MONITOR`, then add
+   `"kv_namespaces": [{ "binding": "MONITOR", "id": "<id>" }]` to the prod
+   section of `wrangler.jsonc`. Without it every failed check emails and no
+   "back up" email comes.
+5. Add the new names to `infra/secrets.names` (prod API: `RESEND_API_KEY`,
+   `ALERT_EMAIL`; router: `RESEND_API_KEY`, `ALERT_EMAIL`) so drift.sh
+   expects them.
+6. Deploy the API and the Worker through the normal road, then check:
+   `curl -s -H "X-Admin-Key: $FEEDBACK_ADMIN_KEY" https://myheliogram.com/api/funnel/admin/summary`
+   and, for a test digest, `curl -s -X POST -H "X-Admin-Key: $FEEDBACK_ADMIN_KEY"
+   "https://myheliogram.com/api/funnel/admin/digest?force=1"`.
+
+Rollback: remove the two crons from `wrangler.jsonc` and redeploy the Worker
+(the site watch and digest stop); the API routes only count and send nothing
+without the Resend settings.
+
 ## Probes, drift and backups
 
 | What | Command | Reads | When |
