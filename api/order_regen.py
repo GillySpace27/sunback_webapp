@@ -32,11 +32,17 @@ import hmac
 import json
 import os
 import re
+import sys
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
+
+try:  # one machine, one worker (fly.toml); the lock is belt and braces
+    import fcntl
+except ImportError:  # pragma: no cover - not on Windows dev boxes
+    fcntl = None
 
 import requests
 
@@ -46,8 +52,11 @@ from api import settings
 DEADMAN_HOURS = 6            # a non-final order older than this pages the operator
 _FIND_ORDER_ATTEMPTS = 12    # Printify order sync after Shopify payment...
 _FIND_ORDER_SLEEP_S = 150    # ...checked every 2.5 min, up to ~30 min
-_MAX_ORDER_PAGES = 5         # Printify lists 10 orders per page
+_MAX_ORDER_PAGES = 20        # Printify lists 10 orders per page
+_KEEPALIVE_S = 60            # self-ping while a job runs (Fly scale-to-zero)
+_DEADMAN_EVERY_S = 600       # dead-man scan cadence while the app is up
 _FINAL = ("sent", "not_decoupled", "needs_recovery")
+_HQ_PENDING_TAG = "hq-pending"  # every fast-checkout product carries it
 
 _PFY_ID_RE = re.compile(r"^[a-f0-9]{24}$")
 _SHOPIFY_ID_RE = re.compile(r"^[0-9]{1,20}$")
@@ -82,12 +91,30 @@ def verify_hmac(raw_body: bytes, header_value: str, secret: str) -> bool:
     return hmac.compare_digest(digest, header_value.strip())
 
 
+def should_handle() -> bool:
+    """The paid-order webhook acts when the fast path is on, and also when
+    the flag was switched off after fast-checkout products were made: their
+    paid orders still sit on hold and still need regenerating."""
+    return bool(webhook_secret()) and (enabled() or has_intents())
+
+
 def _log(msg: str) -> None:
-    print(f"[order-regen] {msg}", flush=True)
+    """Console plus the live log stream (main.log_to_queue) once the app is
+    loaded. Never imports main itself, so this module stays light."""
+    line = f"[order-regen] {msg}"
+    m = sys.modules.get("api.main")
+    fn = getattr(m, "log_to_queue", None) if m else None
+    if callable(fn):
+        try:
+            fn(line)
+            return
+        except Exception:
+            pass
+    print(line, flush=True)
 
 
 # ── recipe (Phase 1) ─────────────────────────────────────────────────
-def clean_recipe(raw) -> Optional[dict]:
+def clean_recipe(raw: Any) -> Optional[dict]:
     """The recipe as stored, or None when it is not one the server can
     rebuild. Conservative: anything unexpected means no fast path."""
     from api import print_compose
@@ -151,6 +178,10 @@ def load_intent(printify_product_id: str) -> Optional[dict]:
     return _read_json(_dir("order_intents") / f"{printify_product_id}.json")
 
 
+def has_intents() -> bool:
+    return any(_dir("order_intents").glob("*.json"))
+
+
 # ── order records ────────────────────────────────────────────────────
 def _record_path(shopify_order_id: str) -> Path:
     if not _SHOPIFY_ID_RE.match(shopify_order_id or ""):
@@ -165,6 +196,17 @@ def load_record(shopify_order_id: str) -> Optional[dict]:
 def _save_record(rec: dict) -> dict:
     rec["updated_at"] = time.time()
     _write_json(_record_path(rec["shopify_order_id"]), rec)
+    return rec
+
+
+def queue_record(shopify_order_id: str, order_name: str = "") -> dict:
+    """Write the order's record before the webhook is acknowledged, so a
+    restart between the answer and the job still leaves something for
+    resume_unfinished() to pick up."""
+    rec = load_record(shopify_order_id)
+    if rec is None:
+        rec = _save_record({"shopify_order_id": shopify_order_id, "order_name": order_name,
+                            "created_at": time.time(), "status": "queued", "items": {}})
     return rec
 
 
@@ -189,9 +231,13 @@ def _alert(text: str) -> None:
         return
     safe = re.sub(r"[<>|&*_`]", "", text)
     try:
-        requests.post(url, json={"text": f"Heliogram order alert: {safe}"}, timeout=5)
+        r = requests.post(url, json={"text": f"Heliogram order alert: {safe}"}, timeout=5)
+        if r.status_code >= 300:
+            _log(f"alert webhook answered {r.status_code}")
     except Exception as e:
-        _log(f"alert webhook failed: {e}")
+        # The exception text can carry the webhook URL, which is a secret:
+        # log the kind of failure only.
+        _log(f"alert webhook failed ({type(e).__name__})")
 
 
 def _fail(rec: dict, reason: str) -> dict:
@@ -223,7 +269,7 @@ def deadman_check() -> int:
 
 
 # ── Printify calls (blocking; run in threads) ────────────────────────
-def _pfy(method: str, path: str, **kw):
+def _pfy(method: str, path: str, **kw: Any) -> requests.Response:
     from api import printify_routes as pr
     return pr._printify_request(method, f"{settings.PRINTIFY_BASE}{path}",
                                 headers=pr._headers(), timeout=kw.pop("timeout", 120), **kw)
@@ -247,13 +293,23 @@ def _find_printify_order(shopify_order_id: str, order_name: str) -> Optional[dic
         orders = (r.json() or {}).get("data") or []
         for o in orders:
             md = o.get("metadata") or {}
-            if str(md.get("shop_order_id") or "") == shopify_order_id:
-                return o
+            sid = str(md.get("shop_order_id") or "")
+            if sid:
+                if sid == shopify_order_id:
+                    return o
+                continue  # an id that differs is another order, whatever its label
             if label and str(md.get("shop_order_label") or "").lstrip("#") == label:
                 return o
         if len(orders) < 10:
             break
     return None
+
+
+def _order_status(printify_order_id: str) -> str:
+    r = _pfy("GET", f"/shops/{_shop()}/orders/{printify_order_id}.json", timeout=60)
+    if r.status_code != 200:
+        raise RuntimeError(f"Printify order GET {r.status_code}")
+    return str((r.json() or {}).get("status") or "").lower()
 
 
 def _get_product(product_id: str) -> dict:
@@ -326,14 +382,81 @@ def _upload_and_swap(product_id: str, variant_id: int, staged_name: str) -> str:
 # ── the job (Phase 3) ────────────────────────────────────────────────
 _running: set = set()
 _tasks: set = set()
+_keepalive: dict = {"task": None, "deadman_at": 0.0}
 
 
 def schedule(shopify_order_id: str, order_name: str = "") -> None:
     """Start process_order in the app's event loop, keeping a reference so
-    the task is not garbage collected mid-run."""
+    the task is not garbage collected mid-run, and keep the machine awake
+    while it runs."""
     t = asyncio.get_running_loop().create_task(process_order(shopify_order_id, order_name))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
+    k = _keepalive["task"]
+    if k is None or k.done():
+        _keepalive["task"] = asyncio.get_running_loop().create_task(_keep_awake())
+
+
+def _ping_self() -> None:
+    from api import printify_routes as pr
+    try:
+        requests.get(f"{pr._public_base_url()}/api/health", timeout=10)
+    except Exception as e:
+        _log(f"keep-awake ping failed ({type(e).__name__})")
+
+
+async def _keep_awake() -> None:
+    """Fly stops an idle machine (auto_stop, min_machines_running = 0) even
+    while an in-process job renders or waits for Printify. A request through
+    the public URL every minute counts as traffic, so the machine stays up
+    until the last job ends. The dead-man scan rides along."""
+    while _tasks:
+        await asyncio.to_thread(_ping_self)
+        if time.time() - _keepalive["deadman_at"] > _DEADMAN_EVERY_S:
+            _keepalive["deadman_at"] = time.time()
+            await asyncio.to_thread(deadman_check)
+        await asyncio.sleep(_KEEPALIVE_S)
+
+
+def resume_unfinished() -> list:
+    """Start every order that is neither finished nor failed (a restart or a
+    machine stop killed its job). Failed orders wait for an explicit retry,
+    so a human looks at each failure once."""
+    resumed = []
+    for rec in list_records():
+        if rec.get("status") not in _FINAL:
+            schedule(rec["shopify_order_id"], rec.get("order_name", ""))
+            resumed.append(rec["shopify_order_id"])
+    return resumed
+
+
+class _OrderLock:
+    """Exclusive per-order file lock, so two processes can never run the
+    same order (the in-process _running set covers one process only)."""
+
+    def __init__(self, shopify_order_id: str):
+        self.path = _record_path(shopify_order_id).with_suffix(".lock")
+        self.fh = None
+
+    def acquire(self) -> bool:
+        if fcntl is None:
+            return True
+        self.fh = open(self.path, "a+")
+        try:
+            fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            self.fh.close()
+            self.fh = None
+            return False
+
+    def release(self) -> None:
+        if self.fh is not None:
+            try:
+                fcntl.flock(self.fh, fcntl.LOCK_UN)
+            finally:
+                self.fh.close()
+                self.fh = None
 
 
 async def _render(recipe: dict) -> str:
@@ -361,6 +484,10 @@ async def _render(recipe: dict) -> str:
 async def process_order(shopify_order_id: str, order_name: str = "") -> Optional[dict]:
     if shopify_order_id in _running:
         return None
+    lock = _OrderLock(shopify_order_id)
+    if not lock.acquire():
+        _log(f"order {shopify_order_id} is already running in another process")
+        return None
     _running.add(shopify_order_id)
     try:
         return await _process(shopify_order_id, order_name)
@@ -370,6 +497,7 @@ async def process_order(shopify_order_id: str, order_name: str = "") -> Optional
         return _fail(rec, f"unexpected error: {e}")
     finally:
         _running.discard(shopify_order_id)
+        lock.release()
 
 
 async def _process(shopify_order_id: str, order_name: str) -> dict:
@@ -380,6 +508,7 @@ async def _process(shopify_order_id: str, order_name: str) -> dict:
     if rec.get("status") in ("sent", "not_decoupled"):
         return rec
     rec.setdefault("items", {})
+    was_sending = rec.get("status") == "sending"
     rec.update(status="finding_printify_order", error=None)
     _save_record(rec)
 
@@ -394,20 +523,45 @@ async def _process(shopify_order_id: str, order_name: str) -> dict:
     rec["printify_order_id"] = order.get("id")
 
     items = order.get("line_items") or []
+    status = str(order.get("status") or "").lower()
+    if was_sending and status != "on-hold":
+        # The send went through but its answer was lost (crash, timeout).
+        rec["status"] = "sent"
+        rec["sent_at"] = time.time()
+        rec["note"] = f"send confirmed from Printify status '{status}' on resume"
+        _save_record(rec)
+        _alert(f"Shopify order {order_name or shopify_order_id}: the send to production was "
+               f"confirmed on resume (Printify status '{status}'). No action needed.")
+        return rec
+
     intents = {str(li.get("product_id")): load_intent(str(li.get("product_id"))) for li in items}
+    for pid, intent in intents.items():
+        if intent is None:
+            tags = await asyncio.to_thread(lambda: _get_product(pid).get("tags") or [])
+            if _HQ_PENDING_TAG in [str(t) for t in tags]:
+                return _fail(rec, f"product {pid} was a fast-checkout product but its print "
+                                  f"recipe is missing; rebuild the print by hand")
     if not any(intents.values()):
         rec["status"] = "not_decoupled"
         _save_record(rec)
-        _alert(f"Shopify order {order_name or shopify_order_id} is on hold in Printify and was "
-               f"not a fast-checkout order, so no regeneration is needed. Approve it in Printify.")
+        if status == "on-hold":
+            _alert(f"Shopify order {order_name or shopify_order_id} is on hold in Printify and "
+                   f"was not a fast-checkout order, so no regeneration is needed. Approve it "
+                   f"in Printify.")
         return rec
     if not all(intents.values()):
         return _fail(rec, "order mixes fast-checkout and normal items; handle by hand")
 
-    status = str(order.get("status") or "").lower()
     if status != "on-hold":
         return _fail(rec, f"Printify order status is '{status}', not on-hold. Is manual "
                           f"order approval still ON? Check this order before it prints.")
+
+    async def still_on_hold(step: str) -> Optional[dict]:
+        now = await asyncio.to_thread(_order_status, rec["printify_order_id"])
+        if now != "on-hold":
+            return _fail(rec, f"Printify order left on-hold ('{now}') before {step}. "
+                              f"Check this order before it prints.")
+        return None
 
     for li in items:
         pid = str(li.get("product_id"))
@@ -419,6 +573,9 @@ async def _process(shopify_order_id: str, order_name: str) -> dict:
         rec["status"] = f"swapping {pid}"
         _save_record(rec)
         try:
+            stop = await still_on_hold(f"swapping {pid}")
+            if stop:
+                return stop
             new_id = await asyncio.to_thread(_upload_and_swap, pid, int(li.get("variant_id")), staged)
         finally:
             try:
@@ -437,6 +594,11 @@ async def _process(shopify_order_id: str, order_name: str) -> dict:
         if got != {want}:
             return _fail(rec, f"product {pid} image changed before production")
 
+    stop = await still_on_hold("send_to_production")
+    if stop:
+        return stop
+    rec["status"] = "sending"
+    _save_record(rec)
     r = await asyncio.to_thread(
         _pfy, "POST", f"/shops/{_shop()}/orders/{rec['printify_order_id']}/send_to_production.json")
     if r.status_code not in (200, 201):

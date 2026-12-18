@@ -1436,7 +1436,8 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
     function _applyDataFrontier(attempt) {
       attempt = attempt || 1;
       var apply = function (f) {
-        if (!f || !f.latest) return;
+        // No date means no answer: throw so the retry below runs.
+        if (!f || !f.latest) throw new Error("no frontier");
         _dataFrontier = f;
         try {
           if (dateInput) dateInput.max = f.latest;
@@ -13650,6 +13651,13 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
         if (!look) return null;
         var params = _printParams();
         if (params.textOverlay || params.timestampStamp || params.dualPanel || params.clockNumbers) return null;
+        // panX/panY are in the pixels of the image the editor pans (the
+        // preview); print_compose rescales them to the full-resolution
+        // source only when it knows that reference size.
+        var ref = state.originalImage;
+        if (!ref || !ref.naturalWidth || !ref.naturalHeight) return null;
+        params.panRefW = ref.naturalWidth;
+        params.panRefH = ref.naturalHeight;
         var product = _currentSelectedProductObj();
         var variantId = product ? (state.selectedVariantByProduct[product.id] || product.variantId) : null;
         if (!variantId) return null;

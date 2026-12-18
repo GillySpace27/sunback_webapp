@@ -1739,6 +1739,11 @@ async def checkout(request: Request):
             if decouple_recipe is None or personalized:
                 raise HTTPException(status_code=400, detail="This design cannot use fast checkout.")
             design_hash = ""  # never share a placeholder product between orders
+            # The paid-order job refuses any product with this tag and no
+            # saved recipe, so a preview can never be approved by mistake.
+            tags = [str(t) for t in (tags or [])]
+            if "hq-pending" not in tags:
+                tags.append("hq-pending")
 
         if not image_base64 and not image_url:
             raise HTTPException(status_code=400, detail="Missing image_base64 or image_url")

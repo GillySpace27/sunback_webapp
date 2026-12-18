@@ -4,11 +4,13 @@ api/shopify_webhook_routes.py, the checkout and store-config hooks).
 
 Run: python3 api/scripts/test_order_regen.py
 
-Covers the webhook signature, recipe validation, the print-area swap that
-lists every variant (Printify code 8251), the post-swap image check, intent
-and record storage, the dead-man alert, and the flag gating of the webhook,
-store-config and checkout. Printify itself is never called: the one job test
-replaces the Printify and render helpers with fakes.
+Covers the webhook signature, topic and paid checks, recipe validation, the
+print-area swap that lists every variant (Printify code 8251), the post-swap
+image check, the on-hold re-checks, the lost-answer send, the missing-recipe
+guard, intent and record storage, the dead-man alert, the alert log that
+never shows the webhook URL, and the flag gating of the webhook, store-config
+and checkout. Printify itself is never called: the job tests replace the
+Printify and render helpers with fakes.
 """
 import asyncio
 import base64
@@ -142,22 +144,28 @@ class _Resp:
         return self._data
 
 
-def _run_job(order_status="on-hold", fail_guard=False):
-    """Run process_order against fakes. Returns (record, calls, alerts)."""
+def _run_job(order_status="on-hold", fail_guard=False, live_status=None, intent=True,
+             tags=None, record=None):
+    """Run process_order against fakes. Returns (record, calls, alerts).
+    live_status is what a fresh GET of the order answers (defaults to
+    order_status); record is a pre-existing record for the order."""
     calls, alerts = [], []
     state = {"image": "old"}
+    oid = str(int(time.time() * 1000) % 10**9)
 
     def fake_pfy(method, path, **kw):
         calls.append((method, path))
+        if path == "/shops/S/orders/ord1.json":
+            return _Resp(200, {"id": "ord1", "status": live_status or order_status})
         if path.startswith("/shops/S/orders.json"):
             return _Resp(200, {"data": [{"id": "ord1", "status": order_status,
-                                         "metadata": {"shop_order_id": 777, "shop_order_label": "#1001"},
+                                         "metadata": {"shop_order_id": oid, "shop_order_label": "#1001"},
                                          "line_items": [{"product_id": PID, "variant_id": 101}]}]})
         if path == "/uploads/images.json":
             return _Resp(200, {"id": "img_new"})
         if method == "GET" and path.endswith(f"/products/{PID}.json"):
             img = "tampered" if (fail_guard and state["image"] == "img_new") else state["image"]
-            return _Resp(200, {"variants": PRODUCT["variants"], "print_areas": [
+            return _Resp(200, {"variants": PRODUCT["variants"], "tags": tags or [], "print_areas": [
                 {"variant_ids": [101, 102, 103], "placeholders": [{"position": "front", "images": [{"id": img}]}]}]})
         if method == "PUT":
             state["image"] = kw["json"]["print_areas"][0]["placeholders"][0]["images"][0]["id"]
@@ -172,10 +180,17 @@ def _run_job(order_status="on-hold", fail_guard=False):
     saved = (order_regen._pfy, order_regen._shop, order_regen._render, order_regen._alert)
     order_regen._pfy, order_regen._shop = fake_pfy, (lambda: "S")
     order_regen._render, order_regen._alert = fake_render, alerts.append
+    intent_path = order_regen._dir("order_intents") / f"{PID}.json"
     try:
-        order_regen.save_intent(PID, RECIPE)
-        rec = asyncio.run(order_regen.process_order(str(int(time.time() * 1000) % 10**9), "#1001"))
+        if intent:
+            order_regen.save_intent(PID, RECIPE)
+        elif intent_path.exists():
+            intent_path.unlink()
+        if record:
+            order_regen._save_record(dict(record, shopify_order_id=oid, created_at=time.time()))
+        rec = asyncio.run(order_regen.process_order(oid, "#1001"))
     finally:
+        order_regen.save_intent(PID, RECIPE)
         order_regen._pfy, order_regen._shop, order_regen._render, order_regen._alert = saved
     return rec, calls, alerts
 
@@ -200,6 +215,43 @@ def test_job_refuses_order_not_on_hold():
     rec, calls, alerts = _run_job(order_status="in-production")
     assert rec["status"] == "needs_recovery" and "manual" in rec["error"], rec
     assert not any(m == "PUT" or p.endswith("send_to_production.json") for m, p in calls)
+
+
+def test_job_stops_when_order_leaves_hold_mid_run():
+    rec, calls, alerts = _run_job(live_status="in-production")
+    assert rec["status"] == "needs_recovery" and "left on-hold" in rec["error"], rec
+    assert not any(m == "PUT" or p.endswith("send_to_production.json") for m, p in calls)
+
+
+def test_fast_checkout_product_without_recipe_is_never_approved():
+    rec, calls, alerts = _run_job(intent=False, tags=["hq-pending"])
+    assert rec["status"] == "needs_recovery" and "recipe is missing" in rec["error"], rec
+    assert not any(p.endswith("send_to_production.json") for _, p in calls)
+    rec, calls, alerts = _run_job(intent=False, tags=[])
+    assert rec["status"] == "not_decoupled", rec
+
+
+def test_lost_send_answer_is_reconciled_not_failed():
+    rec, calls, alerts = _run_job(order_status="in-production", record={"status": "sending", "items": {}})
+    assert rec["status"] == "sent" and "confirmed" in rec["note"], rec
+    assert not any(m == "PUT" or p.endswith("send_to_production.json") for m, p in calls)
+
+
+def test_alert_failure_never_logs_the_webhook_url():
+    secret_url = "https://hooks.slack.com/services/T000/B000/SECRETPART"
+    logged = []
+    real_log, real_post = order_regen._log, order_regen.requests.post
+
+    def boom(url, **kw):
+        raise RuntimeError(f"connection failed for {url}")
+
+    order_regen._log, order_regen.requests.post = logged.append, boom
+    try:
+        with _Env(ORDER_ALERT_WEBHOOK_URL=secret_url):
+            order_regen._alert("test")
+    finally:
+        order_regen._log, order_regen.requests.post = real_log, real_post
+    assert logged and not any("SECRETPART" in m for m in logged), logged
 
 
 def _req(body=b"", headers=None):
@@ -228,15 +280,40 @@ def _status(coro):
 
 def test_routes_gating():
     from api import shopify_webhook_routes as w, printify_routes as pr
-    body = b'{"id": 4242, "name": "#1042"}'
-    with _Env(SHOPIFY_WEBHOOK_SECRET=None, CHECKOUT_DECOUPLE="1"):
-        assert _status(w.order_paid(_req(body)))[0] == 503
-        cfg = json.loads(asyncio.run(pr.store_config()).body)
-        assert cfg["checkout_decouple"] is False, cfg
-    with _Env(SHOPIFY_WEBHOOK_SECRET="whsec", CHECKOUT_DECOUPLE=None):
-        assert _status(w.order_paid(_req(body, {"X-Shopify-Hmac-Sha256": "bad"})))[0] == 401
-        code, out = _status(w.order_paid(_req(body, {"X-Shopify-Hmac-Sha256": _sign(body, "whsec")})))
-        assert code == 200 and out["action"] == "ignored", out
+    body = b'{"id": 4242, "name": "#1042", "financial_status": "paid"}'
+
+    def signed(b, topic="orders/paid"):
+        return {"X-Shopify-Hmac-Sha256": _sign(b, "whsec"), "X-Shopify-Topic": topic}
+
+    scheduled = []
+    real_schedule = order_regen.schedule
+    order_regen.schedule = lambda oid, name="": scheduled.append(oid)
+    intents = order_regen._dir("order_intents")
+    try:
+        with _Env(SHOPIFY_WEBHOOK_SECRET=None, CHECKOUT_DECOUPLE="1"):
+            assert _status(w.order_paid(_req(body)))[0] == 503
+            cfg = json.loads(asyncio.run(pr.store_config()).body)
+            assert cfg["checkout_decouple"] is False, cfg
+        with _Env(SHOPIFY_WEBHOOK_SECRET="whsec", CHECKOUT_DECOUPLE=None):
+            assert _status(w.order_paid(_req(body, {"X-Shopify-Hmac-Sha256": "bad"})))[0] == 401
+            for f in intents.glob("*.json"):
+                f.unlink()
+            code, out = _status(w.order_paid(_req(body, signed(body))))
+            assert code == 200 and out["reason"] == "decouple off", out
+            # Flag switched off after fast-checkout products exist: still handled.
+            order_regen.save_intent(PID, RECIPE)
+            code, out = _status(w.order_paid(_req(body, signed(body))))
+            assert code == 200 and out["action"] == "scheduled", out
+            assert scheduled == ["4242"] and order_regen.load_record("4242")["status"] == "queued"
+        with _Env(SHOPIFY_WEBHOOK_SECRET="whsec", CHECKOUT_DECOUPLE="1"):
+            code, out = _status(w.order_paid(_req(body, signed(body, "orders/cancelled"))))
+            assert out["reason"] == "not orders/paid", out
+            unpaid = b'{"id": 4343, "financial_status": "pending"}'
+            code, out = _status(w.order_paid(_req(unpaid, signed(unpaid))))
+            assert out["reason"] == "not paid", out
+            assert scheduled == ["4242"], scheduled
+    finally:
+        order_regen.schedule = real_schedule
     with _Env(FEEDBACK_ADMIN_KEY="k"):
         assert _status(w.regen_status(_req()))[0] == 401
         assert _status(w.regen_status(_req(headers={"X-Admin-Key": "k"})))[0] == 200
