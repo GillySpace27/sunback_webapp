@@ -20,7 +20,10 @@ function utcTodayMinusDays(days: number): string {
   const utcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   return new Date(utcMidnight - days * 864e5).toISOString().slice(0, 10);
 }
-const CONSERVATIVE_LATEST = utcTodayMinusDays(7);
+// 14 days, not 7: on 2026-12-18 the archive lagged 8 days, so a today-7
+// stand-in offered (and, when the frontier fetch timed out, defaulted to) a
+// day with no data yet. lib/frontier.ts retries, so this only holds briefly.
+const CONSERVATIVE_LATEST = utcTodayMinusDays(14);
 
 // Last-known frontier, cached across visits so a fresh load doesn't have to
 // sit on the static, deliberately-stale CONSERVATIVE_LATEST until

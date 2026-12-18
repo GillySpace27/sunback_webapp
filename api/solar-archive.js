@@ -1413,8 +1413,11 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
     // ── Init date ────────────────────────────────────────────────
     (function initDate() {
       dateInput.min = "2010-05-15";
+      // Stand-in until /api/data_frontier answers: UTC today minus 14. The
+      // archive lag passed 7 days (8 on 2026-12-18), so today-7 offered a day
+      // with no data whenever the frontier fetch was slow.
       var maxD = new Date();
-      maxD.setDate(maxD.getDate() - 7);
+      maxD.setUTCDate(maxD.getUTCDate() - 14);
       dateInput.max = maxD.toISOString().split("T")[0];
       // Hide wavelength tiles until the user actively picks a date.
       updateWavelengthSectionDateState();
@@ -1430,9 +1433,11 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
     // Shared by both date pickers. Cached per page load; failure is silent
     // (the conservative static bound remains in force).
     var _dataFrontier = null;
-    function _applyDataFrontier() {
+    function _applyDataFrontier(attempt) {
+      attempt = attempt || 1;
       var apply = function (f) {
-        if (!f || !f.latest) return;
+        // No date means no answer: throw so the retry below runs.
+        if (!f || !f.latest) throw new Error("no frontier");
         _dataFrontier = f;
         try {
           if (dateInput) dateInput.max = f.latest;
@@ -1459,7 +1464,11 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
       fetchWithTimeout(API_BASE + "/api/data_frontier", {}, 12000)
         .then(function (r) { return r.json(); })
         .then(apply)
-        .catch(function () { /* keep the static bound */ });
+        .catch(function () {
+          // Keep the static bound for now, and try again: a busy or waking
+          // backend should not pin the picker to the stand-in for the visit.
+          if (attempt < 4) setTimeout(function () { _applyDataFrontier(attempt + 1); }, 10000 * attempt);
+        });
     }
 
     // ── Birthday Sun CTA wiring ──────────────────────────────────
@@ -5036,11 +5045,11 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
       // Birthday-input bounds come from the SAME source as the main
       // picker (/api/data_frontier). The old today-1 guess ignored JSOC's
       // multi-day ingest lag and let a beta tester pick an empty date;
-      // _applyDataFrontier sets both, and seeds a conservative today-7
+      // _applyDataFrontier sets both, and seeds a conservative today-14
       // here for the window before it answers.
       var bdayInput = document.getElementById("vibeBirthdayInput");
       if (bdayInput && !bdayInput.max) {
-        var maxD = new Date(); maxD.setUTCDate(maxD.getUTCDate() - 7);
+        var maxD = new Date(); maxD.setUTCDate(maxD.getUTCDate() - 14);
         bdayInput.max = maxD.toISOString().slice(0, 10);
       }
       if (typeof _applyDataFrontier === "function") _applyDataFrontier();
@@ -13622,13 +13631,60 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
     // do) left that latch stuck at "1" — the Buy button then silently
     // no-oped until a page reload. Passing false keeps every caller's
     // `if (!ok)` / `finally { _unbusy(); }` honest.
-    function _gatePrintQuality(confirmFn) {
+    // The look a decoupled order will be printed in, or null when it is not
+    // certain. With only the preview tier loaded, the editor has not yet
+    // shown either look, so only an explicit Original/Enhanced pick counts.
+    function _decoupleLook(quality) {
+      var pick = state.handoffLook;
+      if (pick === "raw" || pick === "jpg") return "raw";
+      if (pick === "rhef" || pick === "hq_rhef") return "rhef";
+      return quality === "mq_ready" ? _printLook() : null;
+    }
+    // The server can rebuild this print from parameters alone (mirrors
+    // print_compose.supports_params and order_regen.clean_recipe).
+    function _decoupleRecipe(quality) {
+      try {
+        var dateStr = (dateInput && dateInput.value) || "";
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !state.wavelength) return null;
+        if (state.isDimensional) return null;
+        var look = _decoupleLook(quality);
+        if (!look) return null;
+        var params = _printParams();
+        if (params.textOverlay || params.timestampStamp || params.dualPanel || params.clockNumbers) return null;
+        // panX/panY are in the pixels of the image the editor pans (the
+        // preview); print_compose rescales them to the full-resolution
+        // source only when it knows that reference size.
+        var ref = state.originalImage;
+        if (!ref || !ref.naturalWidth || !ref.naturalHeight) return null;
+        params.panRefW = ref.naturalWidth;
+        params.panRefH = ref.naturalHeight;
+        var product = _currentSelectedProductObj();
+        var variantId = product ? (state.selectedVariantByProduct[product.id] || product.variantId) : null;
+        if (!variantId) return null;
+        return { date: dateStr, time: _solarTimeValue(), wavelength: Number(state.wavelength),
+                 look: look, params: params, variant_id: Number(variantId) };
+      } catch (_e) { return null; }
+    }
+    function _gatePrintQuality(confirmFn, opts) {
       var quality = _printQualityState();
+      state._ckDecoupleRecipe = null;
       if (quality === "no_image") {
         showInfo("No Image Yet",
           "Pick an image first — tap a vibe tile or open Customize. The editor opens automatically once the preview lands.");
         confirmFn(false);
         return;
+      }
+      // Checkout decouple: the buyer pays now on the preview and the
+      // full-resolution print is built after payment, before production.
+      if (opts && opts.forCheckout && CHECKOUT_DECOUPLE &&
+          (quality === "jpg_only" || quality === "mq_ready")) {
+        var recipe = _decoupleRecipe(quality);
+        if (recipe) {
+          state._ckDecoupleRecipe = recipe;
+          if (quality === "mq_ready") _promoteFilterToBest();
+          confirmFn(true);
+          return;
+        }
       }
       if (quality === "jpg_only") {
         showInfo("Waiting for Science Image",
@@ -13867,7 +13923,7 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
       var mockupSkipped = !_hasRealMockup();
       _gatePrintQuality(function(ok) {
         try { if (ok) startCheckout(product, mockupSkipped); } finally { _unbusy(); }
-      });
+      }, { forCheckout: true });
     }
 
     if (btnBuyInEditor) {
@@ -14444,6 +14500,11 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
     // rather than away from it. Operator flips this off only after the
     // server explicitly tells us so.
     var BETA_MODE = true;
+    // Checkout decouple (api/order_regen.py): when the server says so, a
+    // buyer whose full-resolution image is still rendering can go straight
+    // to Shopify on the preview; the print is rebuilt from the editor
+    // recipe after payment. Off until /store-config says otherwise.
+    var CHECKOUT_DECOUPLE = false;
     // Whether /store-config has given a definitive answer yet. The visible
     // BETA badge/banner waits for this, so it never flashes on a cold-start
     // visit before the backend confirms the mode. Purchases still stay
@@ -14464,6 +14525,9 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
         .then(function(data) {
           if (data && data.shopify_store_domain) {
             SHOPIFY_STORE = data.shopify_store_domain;
+          }
+          if (data && typeof data.checkout_decouple !== "undefined") {
+            CHECKOUT_DECOUPLE = !!data.checkout_decouple;
           }
           if (data && typeof data.beta_mode !== "undefined") {
             BETA_MODE = !!data.beta_mode;
@@ -14540,7 +14604,9 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
       // checkout (the editor showed a faster single-frame preview). Either
       // way the user's edits are composited on before upload.
       var _isWarmVibe = !!(state.activeVibeSlug && state.activeVibeSlug !== "birthday");
-      var hqNote = (_isWarmVibe && state.hqReady)
+      var hqNote = state._ckDecoupleRecipe
+        ? "Your preview is ready now. We are preparing the full-resolution telescope image for print, with your edits applied, before your order goes to production."
+        : (_isWarmVibe && state.hqReady)
         ? "Your print uses the full NASA/SDO HQ image with your edits applied."
         : "We prepare a full-resolution print of your image while you check out — this can take a minute, and we'll fall back to the best available image if needed so your order still goes through.";
       // B3 soft-gate: buying without having generated a photorealistic
@@ -14653,12 +14719,20 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
       // Resolve the print file. Preferred path: the server composites it
       // from parameters and we send a URL (a few hundred bytes). Fallback:
       // the browser composites and uploads base64, as before.
-      _resolveCheckoutPrintSource(dateStr).then(function(src) {
+      // Decoupled: upload the editor preview as a placeholder now; the server
+      // swaps in the full-resolution print after payment (order_regen.py).
+      var decoupleRecipe = state._ckDecoupleRecipe || null;
+      var printSource = decoupleRecipe
+        ? Promise.resolve().then(getCanvasBase64).then(function (b64) { return { base64: b64 }; })
+        : _resolveCheckoutPrintSource(dateStr);
+      printSource.then(function(src) {
         var base64Data = src && src.base64;
         var printUrl = src && src.url;
         var step1 = document.getElementById("ckStep1");
         if (step1) {
-          step1.querySelector("span").textContent = printUrl
+          step1.querySelector("span").textContent = decoupleRecipe
+            ? "Saving your design for the full-resolution print…"
+            : printUrl
             ? "Print file ready on the server — no upload needed"
             : "Uploading your print file (" + Math.round((base64Data || "").length / 1024) + " KB)…";
         }
@@ -14686,6 +14760,8 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
             price: product.checkoutPrice,
             position: product.position || "front",
             tags: ["solar-archive", "custom", "sun", wlStr, product.name.toLowerCase()]
+              .concat(decoupleRecipe ? ["hq-pending"] : []),
+            decouple_recipe: decoupleRecipe || undefined
           })
           // NEEDS-FIX (workflow wx5fi2brl, checkout-timeout-mismatch):
           // bumped 180000 → 300000 to outlast the worst-case server

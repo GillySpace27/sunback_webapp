@@ -952,12 +952,12 @@ async def api_health():
 _FRONTIER_CACHE = {"date": None, "checked_at": 0.0}
 _FRONTIER_TTL_SECONDS = 6 * 3600
 _FRONTIER_MAX_LOOKBACK_DAYS = 21
-_FRONTIER_FALLBACK_DAYS = 7
+_FRONTIER_FALLBACK_DAYS = 14  # matches the clients' stand-in (2026-12-18)
 
 
 def _probe_data_frontier() -> str:
     """Most recent UTC date with a synoptic AIA frame at 12:00. Returns
-    YYYY-MM-DD. Falls back to today-7 if every probe fails (network down
+    YYYY-MM-DD. Falls back to today-14 if every probe fails (network down
     → stay conservative rather than advertising dates we can't serve)."""
     today = datetime.utcnow().date()
     for back in range(0, _FRONTIER_MAX_LOOKBACK_DAYS + 1):
@@ -2270,6 +2270,8 @@ app.include_router(feedback_routes.catalog_router, prefix="/api")
 
 from api import stats_routes
 app.include_router(stats_routes.router, prefix="/api")
+from api import shopify_webhook_routes
+app.include_router(shopify_webhook_routes.router, prefix="/api")
 
 # --- Asynchronous HQ generation endpoints ---
 from fastapi import BackgroundTasks, HTTPException, APIRouter  # duplicate import kept (MH-7) # noqa: F811
