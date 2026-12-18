@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useStore } from "../store";
+import { introFlight } from "../lib/introFlight";
 
 // The coordinate scaffolding of the sky: an RA/Dec graticule, the ecliptic
 // drawn as a track, and a marker riding it at the Sun's own position.
@@ -196,7 +197,9 @@ export default function SkyGrid({ shell }: { shell: number }) {
     // is the scrubber's face and is on wherever the drag is armed.
     const live = PLATE
       ? showGrid
-      : useStore.getState().progress < 0.22 || dragging;
+      : // and not while the intro's camera is still flying in: the track is
+        // the date control's face, and it fades in once the camera has landed
+        (useStore.getState().progress < 0.22 && introFlight.pull === 0) || dragging;
     trackAmt.current += ((live ? 1 : 0) - trackAmt.current) * k;
     const a = amt.current;
     const tr = trackAmt.current;

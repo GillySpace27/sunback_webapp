@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useStore, spaceAt, SpaceKey, SPACES } from "../store";
+import { introFlight } from "../lib/introFlight";
 
 // Camera scrubs a spline through the eight spaces, one control point per space.
 // Composition is deliberately off-center at the threshold (the Sun sits on a
@@ -42,6 +43,27 @@ const REACT: Record<SpaceKey, number> = {
   gift: 0.08,
   gallery: 0.35,
 };
+
+// The intro's flight (Gilly, 2026-12-15, Option B of the intro-transition
+// scope): instead of a CSS picture of the Sun dissolving into this scene, the
+// intro hands over while the Sun is still small and THIS camera flies the rest
+// of the way in. introFlight.pull (0..1) slides the camera back along the
+// opening shot's own line of sight, far enough that the Sun's disc is
+// INTRO_SUN_VMIN across, the size the intro draws it. Applied after the spline,
+// so progress stays 0 and the date hold, detents and wheel fit never see it.
+// Every other object (Earth, cabin, room, gallery, spacecraft) is gated off at
+// progress 0, so nothing else is in the shot on the way in.
+const SUN_R = 1.6; // Sun.tsx
+const INTRO_SUN_VMIN = 10; // .pro-sun width in styles.css
+const HOME = new THREE.Vector3(...POS[0]).sub(new THREE.Vector3(...TGT[0]));
+const HOME_LEN = HOME.length();
+const HOME_DIR = HOME.clone().normalize();
+
+function introPull(cam: THREE.PerspectiveCamera, size: { width: number; height: number }) {
+  const rPx = (INTRO_SUN_VMIN / 200) * Math.min(size.width, size.height);
+  const far = (SUN_R * (size.height / 2)) / (rPx * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2));
+  return Math.max(0, far - HOME_LEN);
+}
 
 const smooth = (f: number) => f * f * (3 - 2 * f); // cine dwell: slow at both ends
 
@@ -174,6 +196,12 @@ export default function CameraRig() {
       scratch.current.x += Math.sin(d / 8.3) * amp;
       scratch.current.y += Math.sin(d / 11.7 + 1.3) * amp * 0.7;
       scratch.current.z += Math.sin(d / 14.1 + 2.6) * amp * 0.5;
+    }
+    if (introFlight.pull > 0) {
+      const extra = introPull(state.camera as THREE.PerspectiveCamera, state.size);
+      introFlight.home = HOME_LEN;
+      introFlight.far = HOME_LEN + extra;
+      scratch.current.addScaledVector(HOME_DIR, extra * introFlight.pull);
     }
     // reduced motion: snap (no inertial glide); otherwise damped follow.
     // dt-corrected ease (was a fixed 0.1/frame lerp: ~22 frames to converge

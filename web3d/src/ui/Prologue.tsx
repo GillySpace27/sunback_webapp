@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { sunOnScreen } from "../lib/sunOnScreen";
+import { introFlight } from "../lib/introFlight";
 import { holidayWindow } from "../lib/campaign";
 
 // The cinematic starter (Gilly, 2026-09-29): start on Earth at the occasion,
@@ -11,6 +12,15 @@ import { holidayWindow } from "../lib/campaign";
 // Scene chunk downloads behind it, and it cannot disturb the film's camera,
 // scroll or loaders. It ends by fading out over the film's opening Sun, drawn
 // here at the same place and size, so the handoff reads as one shot.
+//
+// Since 2026-12-15 (Gilly chose Option B of the intro-transition scope) the
+// flight itself is the film's: the 3D camera waits far back along the opening
+// shot's line of sight (lib/introFlight.ts), the sky here fades to transparent
+// over the live canvas while the Sun is still a 10vmin disc, and the film's
+// camera flies in to its first frame. One Sun, one starfield, one camera, and
+// the film's own drift carries on from the landing. The old all-CSS flight and
+// cross-fade stays as the fallback (reduced motion, or a 3D scene that has not
+// drawn by take-off).
 
 type Occasion = { id: string; label: string; line: string; sky: [string, string] };
 
@@ -32,10 +42,27 @@ const SCRIPT: [number, Phase, string][] = [
   [3200, "pan", "Every photo from that day was lit by one star."],
   [5600, "pan", "And a spacecraft was taking its picture."],
   [8200, "pan", "Let’s go there."],
-  [9600, "fly", "Light makes this trip in eight minutes."],
-  [12600, "arrive", ""],
 ];
-const END_MS = 13500;
+const FLY_AT = 9600;
+const FLY_LINE = "Light makes this trip in eight minutes.";
+// The fallback flight (CSS only), from take-off: as before.
+const LEGACY_ARRIVE = 3000;
+const LEGACY_END = 3900;
+// The handoff, from take-off. The sky drains and the white disc fades into the
+// 3D Sun first (styles.css, data-mode="handoff"); the camera starts moving
+// while that dissolve is still running, so nothing is ever still.
+const DOLLY_AT = 400;
+const DOLLY_MS = 4400;
+const CHROME_IN_MS = 1000;
+// How long take-off may wait for the 3D scene's first frame before falling
+// back to the CSS flight.
+const WAIT_3D_MS = 3000;
+// The flight's ease. It leaves with some speed already (the disc has just
+// stopped gliding, so a slow start reads as a pause) and brakes softly into the
+// film's own drift.
+const flightEase = (t: number) => 0.3 * t + 0.7 * (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const prefersReduced = () =>
+  typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 // Skipped when the visitor arrived with a picture already chosen (a shared
 // link, the store's handoff, the print renderer) or asked not to see it.
@@ -279,7 +306,10 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
   const [phase, setPhase] = useState<Phase>("choose");
   const [caption, setCaption] = useState("");
   const [leaving, setLeaving] = useState(false);
+  const [mode, setMode] = useState<"handoff" | "legacy" | null>(null);
+  const [chromeIn, setChromeIn] = useState(false);
   const timers = useRef<number[]>([]);
+  const raf = useRef(0);
   const stars = useStars(260);
   const snow = useSnow(120);
   const sunRef = useRef<HTMLDivElement>(null);
@@ -313,21 +343,81 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
   }, [phase]);
 
   // Hold the page still while this plays: the film scrolls on the window.
+  // And park the film's camera far back, out of sight under the sky, ready to
+  // fly the last leg (not under reduced motion, which keeps the plain fade).
   useEffect(() => {
     const html = document.documentElement;
     const was = html.style.overflow;
     html.style.overflow = "hidden";
     window.scrollTo(0, 0);
+    if (!prefersReduced()) introFlight.pull = 1;
     return () => {
       html.style.overflow = was;
       timers.current.forEach(clearTimeout);
+      cancelAnimationFrame(raf.current);
+      introFlight.pull = 0;
     };
   }, []);
 
+  const later = (ms: number, fn: () => void) => { timers.current.push(window.setTimeout(fn, ms)); };
+
   const finish = () => {
     timers.current.forEach(clearTimeout);
+    cancelAnimationFrame(raf.current);
+    introFlight.pull = 0;
     setLeaving(true);
     window.setTimeout(onDone, 900);
+  };
+
+  // The fallback: the CSS Sun flies all the way and the layer fades out over
+  // the film, as it did before the handoff existed.
+  const legacyFlight = () => {
+    introFlight.pull = 0;
+    setMode("legacy");
+    setPhase("fly");
+    setCaption(FLY_LINE);
+    later(LEGACY_ARRIVE, () => { setPhase("arrive"); setCaption(""); });
+    later(LEGACY_END, finish);
+  };
+
+  const handoffFlight = () => {
+    setMode("handoff");
+    setPhase("fly");
+    setCaption(FLY_LINE);
+    later(DOLLY_AT, () => {
+      // Eased in log distance, not in distance: the Sun's size on screen goes
+      // as 1/distance, so a linear dolly crawls while far out and rushes at
+      // the end. In log distance the Sun grows at an even visual rate.
+      const t0 = performance.now();
+      const step = (now: number) => {
+        const t = Math.min(1, (now - t0) / DOLLY_MS);
+        introFlight.pull = logPull(flightEase(t));
+        if (t < 1) raf.current = requestAnimationFrame(step);
+      };
+      raf.current = requestAnimationFrame(step);
+    });
+    later(DOLLY_AT + DOLLY_MS - 900, () => { setPhase("arrive"); setCaption(""); });
+    // The film's camera lands; its controls fade in, then this layer (all of
+    // it transparent by now) goes away.
+    later(DOLLY_AT + DOLLY_MS, () => setChromeIn(true));
+    later(DOLLY_AT + DOLLY_MS + CHROME_IN_MS, onDone);
+  };
+
+  // The camera's distance at pull p is home + p * (far - home) (see
+  // CameraRig and lib/introFlight.ts). Map an eased 0..1 to the pull that puts the distance at
+  // far^(1-e) * home^e.
+  const logPull = (e: number) => {
+    const { home, far } = introFlight;
+    if (!(far > home && home > 0)) return 1 - e;
+    const d = Math.exp((1 - e) * Math.log(far) + e * Math.log(home));
+    return (d - home) / (far - home);
+  };
+
+  const takeOff = (waited = 0) => {
+    if (prefersReduced()) return legacyFlight();
+    if (sunOnScreen.r > 0) return handoffFlight();
+    if (waited >= WAIT_3D_MS) return legacyFlight();
+    later(250, () => takeOff(waited + 250));
   };
 
   const begin = () => {
@@ -340,7 +430,7 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
         setCaption(text === "@line" ? occasion.line : text);
       }, at));
     });
-    timers.current.push(window.setTimeout(finish, END_MS));
+    later(FLY_AT, () => takeOff());
   };
 
   const valid = !!date && date >= minDate && date <= maxDate;
@@ -351,6 +441,9 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
       className="prologue"
       data-phase={phase}
       data-leaving={leaving || undefined}
+      data-mode={mode || undefined}
+      data-hide-chrome={(mode === "handoff" && !leaving && !chromeIn) || undefined}
+      data-chrome-in={(mode === "handoff" && (leaving || chromeIn)) || undefined}
       style={{ ["--sky-top" as string]: occasion.sky[0], ["--sky-low" as string]: occasion.sky[1] }}
       onPointerDown={stop}
       onWheel={stop}
