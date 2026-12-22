@@ -303,6 +303,16 @@ export default function Prologue({ onDone }: { onDone: () => void }) {
       if (typed.current) setNote(`Our Sun images begin ${shortDate(minDate)}, so we started there.`);
     }
   }, [date, minDate, maxDate]);
+  // ...and when the frontier moves LATER, the untouched default follows it up
+  // too. The store now starts from a deliberately stale placeholder (14 days
+  // back, PR 104) until the real frontier lands, and the clamp above only ever
+  // moves a date earlier, so without this the picker kept the placeholder and
+  // offered a Sun a week older than the newest printable one (dev review,
+  // 2026-12-22). A date the visitor typed is never moved up.
+  useEffect(() => {
+    if (typed.current || !maxDate) return;
+    setDate(occasion.id === "christmas" ? lastChristmas(maxDate) : maxDate);
+  }, [maxDate]); // eslint-disable-line react-hooks/exhaustive-deps
   const [phase, setPhase] = useState<Phase>("choose");
   const [caption, setCaption] = useState("");
   const [leaving, setLeaving] = useState(false);
