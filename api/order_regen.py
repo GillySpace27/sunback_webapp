@@ -222,9 +222,16 @@ def list_records() -> list:
 # ── operator alert ───────────────────────────────────────────────────
 def _alert(text: str) -> None:
     """Post to ORDER_ALERT_WEBHOOK_URL, else FEEDBACK_WEBHOOK_URL (a Slack
-    incoming webhook). The text carries only ids and states this module
-    wrote, never buyer details. Always logged."""
+    incoming webhook), and email it when ALERT_EMAIL and RESEND_API_KEY are
+    set (api/funnel_routes.py). The text carries only ids and states this
+    module wrote, never buyer details. Always logged."""
     _log(f"ALERT: {text}")
+    try:
+        from api import funnel_routes  # imported here: funnel_routes loads the feedback module
+        if (settings.env("ALERT_EMAIL") or "").strip():
+            funnel_routes.send_alert_email("My Heliogram order alert", text)
+    except Exception as e:
+        _log(f"alert email failed ({type(e).__name__})")
     url = ((settings.env("ORDER_ALERT_WEBHOOK_URL") or "").strip()
            or (settings.env("FEEDBACK_WEBHOOK_URL") or "").strip())
     if not url:

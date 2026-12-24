@@ -15,7 +15,7 @@ import { PRODUCTS, FEATURED_PRODUCT_IDS, PRODUCT_CATEGORY_ORDER } from "./produc
 import { PRINTIFY_COLOR_HEX, hexForColorName, variantColorOption } from "./colors.js";
 import { drawProductMockup, getEffectiveAspectRatio, initMockups, buildVariantUploadCanvas } from "./mockups.js";
 import { setupFeedback } from "./feedback.js";
-import { recordStatEvent, addStatsBadge, productsByPopularity, initStats } from "./stats.js";
+import { recordStatEvent, recordFunnelStep, addStatsBadge, productsByPopularity, initStats } from "./stats.js";
 import { saveDesignLocally, initBundler } from "./bundler.js";
 // MOLTEN RECORD motion engine. Safe to import unconditionally: it pulls the
 // GSAP/Lenis bundle with a dynamic import inside a try/catch, so a missing or
@@ -12992,6 +12992,7 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
       // Interest signal: the user committed this product as their
       // canvas. Counts toward the "clicks" column.
       recordStatEvent(productId, "click");
+      recordFunnelStep("product_chosen");
       // Selecting a different product means the canvas will render at a new
       // aspect ratio; any previously uploaded Printify image is now stale.
       if (state.selectedProduct !== productId) {
@@ -14583,6 +14584,14 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
     // this, two Printify products + two Shopify listings get created
     // per "click" — possible double-charge in worst case.
     var _checkoutInFlight = false;
+    // Funnel: the buyer opened the Shopify checkout. Delegated, because the
+    // Complete Purchase link is rebuilt in place when a slow publish lands.
+    ["click", "auxclick"].forEach(function (evName) {
+      document.addEventListener(evName, function (ev) {
+        var t = ev.target;
+        if (t && t.closest && t.closest("#ckShopifyCta")) recordFunnelStep("checkout_opened");
+      }, true);
+    });
     function startCheckout(product, mockupSkipped) {
       if (_checkoutInFlight) {
         showToast("Checkout already in progress — sit tight.", "info");
@@ -14598,6 +14607,7 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
       }
       // Conversion signal: a finalized buy click.
       recordStatEvent(product.id, "buy");
+      recordFunnelStep("buy_pressed");
 
       // Warm vibe cards print from their pre-warmed HQ; custom/birthday
       // dates get a full-resolution, time-integrated render produced at
@@ -14799,6 +14809,7 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
                 ? 'Your variant is pre-selected — just complete checkout on Shopify to receive your custom print.'
                 : 'Choose your size and options on the Shopify page, then complete checkout to receive your custom print.');
           markCheckoutStep("ckStep4", "done", timedOut ? "Still finishing up…" : "Checkout link ready!");
+          recordFunnelStep("checkout_ready");
           checkoutProgress.innerHTML +=
             '<div style="margin-top:16px;">' +
               '<div style="font-size:48px;margin-bottom:8px;" id="ckDoneEmoji">' + (timedOut ? '⏳' : '🎉') + '</div>' +
@@ -14861,6 +14872,7 @@ import { canvasLabel, renderObservationCard } from "./observation_card.js";
               '<i class="fas fa-times"></i> Dismiss</button>' +
           '</div>';
         showToast("Checkout failed: " + displayMsg, "error");
+        recordFunnelStep("checkout_failed");
         // NEEDS-FIX (workflow wx5fi2brl, checkout-failure-observability):
         // beacon the failure to Sentry (when configured) so we can spot
         // outages or systemic Printify / Shopify errors quickly. Also
