@@ -254,6 +254,38 @@ def test_alert_failure_never_logs_the_webhook_url():
     assert logged and not any("SECRETPART" in m for m in logged), logged
 
 
+def test_alert_email():
+    sent, logged = [], []
+    real_log, real_post = order_regen._log, order_regen.requests.post
+    order_regen._log = logged.append
+    order_regen.requests.post = lambda url, **kw: sent.append((url, kw)) or _Resp(200)
+    env = dict(RESEND_API_KEY="KEYPART", ALERT_EMAIL="a@example.com, b@example.com",
+               RESEND_FROM=None, ORDER_ALERT_WEBHOOK_URL=None, FEEDBACK_WEBHOOK_URL=None)
+    try:
+        with _Env(**env):
+            order_regen._alert("order 1 needs recovery")
+            assert len(sent) == 1 and sent[0][0] == "https://api.resend.com/emails", sent
+            assert sent[0][1]["json"]["to"] == ["a@example.com", "b@example.com"], sent
+            assert sent[0][1]["json"]["text"] == "order 1 needs recovery", sent
+        for missing in ("RESEND_API_KEY", "ALERT_EMAIL"):
+            with _Env(**{**env, missing: None}):
+                order_regen._alert("x")
+        assert len(sent) == 1, "nothing is sent when either setting is missing"
+
+        def post(url, **kw):  # email down: the chat webhook must still get the alert
+            if "resend" in url:
+                raise RuntimeError(f"failed {kw['headers']} {kw['json']}")
+            sent.append((url, kw))
+            return _Resp(200)
+        order_regen.requests.post = post
+        with _Env(**{**env, "ORDER_ALERT_WEBHOOK_URL": "https://hooks.example/x"}):
+            order_regen._alert("y")
+        assert sent[-1][0] == "https://hooks.example/x", sent
+    finally:
+        order_regen._log, order_regen.requests.post = real_log, real_post
+    assert not any("KEYPART" in m or "example.com" in m for m in logged), logged
+
+
 def _req(body=b"", headers=None):
     """A starlette Request with a fixed body (no HTTP client needed)."""
     from starlette.requests import Request
