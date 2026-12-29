@@ -367,6 +367,14 @@ time.
 
 - Fly volume snapshots (read 2026-10-02): not read: the listing needs a Fly login and no Fly call was allowed in this session (UNCHECKED); run fly volumes snapshots list <volume id> --app myheliograph-api, newest snapshot UNCHECKED
 
+## Order alert emails
+
+When a paid fast-checkout order cannot be rebuilt, or waits on a person,
+`api/order_regen.py` emails the operator through Resend. It needs two prod
+secrets, `RESEND_API_KEY` and `ALERT_EMAIL` (comma-separated for several);
+with either unset no email goes out and the alert is only logged.
+`RESEND_FROM` overrides the sender once a domain is verified at Resend.
+
 ## Pinned build inputs
 
 Two builds of one commit must be the same build. Status as of MH-7 (2026-10-02): the rows marked **not yet** are written in the task file but waiting on Gilly (the prod `pip freeze`, MH-3's libraqm0 layer, the `api/main.py` and `build-public.sh` freezes, GitHub Actions); the others are in place.

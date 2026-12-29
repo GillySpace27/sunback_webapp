@@ -220,11 +220,34 @@ def list_records() -> list:
 
 
 # ── operator alert ───────────────────────────────────────────────────
+def _email_alert(text: str) -> None:
+    """Email the operator through Resend, as feedback mail does. Needs
+    RESEND_API_KEY and ALERT_EMAIL (comma-separated for several). Logs only a
+    status or an exception type, never the key or the address."""
+    key = (settings.env("RESEND_API_KEY") or "").strip()
+    to = [a.strip() for a in (settings.env("ALERT_EMAIL") or "").split(",") if a.strip()]
+    if not key or not to:
+        return
+    sender = (settings.env("RESEND_FROM") or "").strip() or "My Heliogram <onboarding@resend.dev>"
+    try:
+        r = requests.post("https://api.resend.com/emails",
+                          headers={"Authorization": f"Bearer {key}"},
+                          json={"from": sender, "to": to,
+                                "subject": "My Heliogram order alert", "text": text},
+                          timeout=10)
+        if r.status_code >= 300:
+            _log(f"alert email answered {r.status_code}")
+    except Exception as e:
+        _log(f"alert email failed ({type(e).__name__})")
+
+
 def _alert(text: str) -> None:
-    """Post to ORDER_ALERT_WEBHOOK_URL, else FEEDBACK_WEBHOOK_URL (a Slack
-    incoming webhook). The text carries only ids and states this module
-    wrote, never buyer details. Always logged."""
+    """Email the operator (_email_alert), and post to ORDER_ALERT_WEBHOOK_URL,
+    else FEEDBACK_WEBHOOK_URL (a Slack incoming webhook). Each is skipped when
+    unset. The text carries only ids and states this module wrote, never buyer
+    details. Always logged."""
     _log(f"ALERT: {text}")
+    _email_alert(text)
     url = ((settings.env("ORDER_ALERT_WEBHOOK_URL") or "").strip()
            or (settings.env("FEEDBACK_WEBHOOK_URL") or "").strip())
     if not url:
