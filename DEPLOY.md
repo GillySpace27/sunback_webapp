@@ -371,24 +371,23 @@ Two things email the operator (2026-12-18). Both send through Resend
 
 Setup, each step Gilly's:
 
-1. Make a Resend API key. Without a verified domain Resend sends from
-   `onboarding@resend.dev` and, on the free plan, only to the address the
-   Resend account was made with (UNCHECKED: read Resend's current limits).
-2. Fly prod: `fly secrets set --stage -a myheliograph-api RESEND_API_KEY=...
-   ALERT_EMAIL=...`. `ALERT_EMAIL` falls back to `FEEDBACK_NOTIFY_EMAIL`;
-   with `ALERT_EMAIL` set, fast-checkout order alerts (api/order_regen.py)
-   are emailed too.
-3. Worker: `npx wrangler secret put RESEND_API_KEY` and
-   `npx wrangler secret put ALERT_EMAIL` in `infra/worker`.
-4. Optional but recommended: a KV namespace for the site watch's memory,
+1. Resend key: already made, and `RESEND_API_KEY` and `ALERT_EMAIL` are
+   already set on Fly prod for order alerts (PR 107, test email received
+   2026-12-29). The API side needs nothing new. Without a verified domain
+   Resend sends from `onboarding@resend.dev` and, on the free plan, only to
+   the address the Resend account was made with (UNCHECKED: read Resend's
+   current limits).
+2. Worker: `npx wrangler secret put RESEND_API_KEY` and
+   `npx wrangler secret put ALERT_EMAIL` in `infra/worker` (the same values).
+3. Optional but recommended: a KV namespace for the site watch's memory,
    `npx wrangler kv namespace create MONITOR`, then add
    `"kv_namespaces": [{ "binding": "MONITOR", "id": "<id>" }]` to the prod
    section of `wrangler.jsonc`. Without it every failed check emails and no
    "back up" email comes.
-5. Add the new names to `infra/secrets.names` (prod API: `RESEND_API_KEY`,
-   `ALERT_EMAIL`; router: `RESEND_API_KEY`, `ALERT_EMAIL`) so drift.sh
-   expects them.
-6. Deploy the API and the Worker through the normal road, then check:
+4. Add the router's names to `infra/secrets.names`
+   (`myheliograph-router RESEND_API_KEY`, `myheliograph-router ALERT_EMAIL`)
+   so drift.sh expects them.
+5. Deploy the API and the Worker through the normal road, then check:
    `curl -s -H "X-Admin-Key: $FEEDBACK_ADMIN_KEY" https://myheliogram.com/api/funnel/admin/summary`
    and, for a test digest, `curl -s -X POST -H "X-Admin-Key: $FEEDBACK_ADMIN_KEY"
    "https://myheliogram.com/api/funnel/admin/digest?force=1"`.
@@ -413,6 +412,14 @@ without the Resend settings.
 **Restore drill.** Seed dev from the latest backup, then compare dev with prod: the served manifests must be byte-identical (`for h in https://myheliograph-api.fly.dev https://myheliograph-api-dev.fly.dev; do curl -fsS $h/asset/default/default_mockups.json | shasum -a 256; done`) and the two landing captures (`node web3d/tools/capture-pages.mjs <base> .deploy-shots/<tier>`, warm both tiers first, never dismiss the cookie banner) show the same default tiles.
 
 - Fly volume snapshots (read 2026-10-02): not read: the listing needs a Fly login and no Fly call was allowed in this session (UNCHECKED); run fly volumes snapshots list <volume id> --app myheliograph-api, newest snapshot UNCHECKED
+
+## Order alert emails
+
+When a paid fast-checkout order cannot be rebuilt, or waits on a person,
+`api/order_regen.py` emails the operator through Resend. It needs two prod
+secrets, `RESEND_API_KEY` and `ALERT_EMAIL` (comma-separated for several);
+with either unset no email goes out and the alert is only logged.
+`RESEND_FROM` overrides the sender once a domain is verified at Resend.
 
 ## Pinned build inputs
 
