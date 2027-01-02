@@ -19,6 +19,10 @@ feedback.jsonl
 approved_catalog.json
 product_stats.json
 product_stats.json.tmp
+funnel_counts.json
+funnel_counts.json.tmp
+funnel_alerts.json
+funnel_alerts.json.tmp
 default_cache/
 api/certs/auto_appended.pem
 

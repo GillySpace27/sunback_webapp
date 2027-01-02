@@ -254,8 +254,10 @@ if wr is None:
     row("UNCHECKED", "worker-config", "could not parse infra/worker/wrangler.jsonc")
 else:
     problems = []
-    if (wr.get("triggers") or {}).get("crons") != ["17 */6 * * *"]:
-        problems.append('prod cron is not ["17 */6 * * *"]')
+    # Mockup sweep, site watch, daily funnel digest (infra/worker/src/monitor.js).
+    want_crons = ["17 */6 * * *", "*/10 * * * *", "7 14 * * *"]
+    if (wr.get("triggers") or {}).get("crons") != want_crons:
+        problems.append(f"prod crons are not {json.dumps(want_crons)}")
     prod_routes = {r.get("pattern") for r in (wr.get("routes") or []) if isinstance(r, dict)}
     if not {"myheliograph.com", "www.myheliograph.com"} <= prod_routes:
         problems.append("prod routes lack myheliograph.com or www.myheliograph.com")

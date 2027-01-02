@@ -16,6 +16,8 @@ import { warmBackend, validProductId } from "./lib/handoff";
 // even ask for it. Failure is silent: the conservative static bound already
 // in the store stands, and frontierReady still flips so gated readers unblock.
 import "./lib/frontier";
+// One sales-funnel count per film load (lib/funnel.ts).
+import "./lib/funnel";
 import { useStore, spaceProgress } from "./store";
 import ErrorBoundary from "./ui/ErrorBoundary";
 import Loader from "./ui/Loader";

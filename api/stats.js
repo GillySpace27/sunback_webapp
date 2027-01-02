@@ -172,6 +172,23 @@ const _deps = {
         }).catch(function() {});
       } catch (_e) {}
     }
+    // Sales funnel steps (api/funnel_routes.py): one count per step per page
+    // load, no cookie and no visitor id, so every visitor counts. Operator
+    // devices (?operator=1) are skipped, as for product stats.
+    var _funnelSent = {};
+    function recordFunnelStep(step) {
+      if (!step || _funnelSent[step]) return;
+      if (_statsOptedOut()) return;
+      _funnelSent[step] = true;
+      try {
+        fetch(_deps.API_BASE + "/api/funnel/step", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ step: step }),
+          keepalive: true  // checkout_opened fires as the buyer leaves for Shopify
+        }).catch(function() {});
+      } catch (_e) {}
+    }
     function loadProductStats() {
       fetch(_deps.API_BASE + "/api/stats")
         .then(function(r) { return r.json(); })
@@ -190,10 +207,12 @@ export function initStats(deps) {
   // re-renders products if the dep is wired, so any badge / popularity
   // sort lands without a separate re-render call from solar-archive.js.
   loadProductStats();
+  recordFunnelStep("store_view");
 }
 
 export {
   recordStatEvent,
+  recordFunnelStep,
   _addStatsBadge as addStatsBadge,
   _productsByPopularity as productsByPopularity,
   loadProductStats,

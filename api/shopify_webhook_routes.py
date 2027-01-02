@@ -21,7 +21,7 @@ import json
 
 from fastapi import APIRouter, HTTPException, Request
 
-from api import order_regen, settings
+from api import funnel_routes, order_regen, settings
 
 router = APIRouter(prefix="/shopify", tags=["Shopify webhooks"])
 
@@ -55,6 +55,17 @@ async def _resume_on_startup() -> None:
         order_regen._log(f"startup resume failed ({type(e).__name__})")
 
 
+def _count_paid(raw: bytes) -> None:
+    """Count a paid order in the sales funnel (api/funnel_routes.py), whether
+    or not fast checkout is on. Never raises."""
+    try:
+        body = json.loads(raw)
+        if isinstance(body, dict) and str(body.get("financial_status") or "") == "paid":
+            funnel_routes.record_paid_order(str(int(body.get("id"))))
+    except (ValueError, TypeError):
+        pass
+
+
 @router.post("/order-paid")
 async def order_paid(request: Request) -> dict:
     secret = order_regen.webhook_secret()
@@ -68,6 +79,7 @@ async def order_paid(request: Request) -> dict:
     if topic != "orders/paid":
         order_regen._log(f"order-paid ignored topic '{topic[:40]}'")
         return {"ok": True, "action": "ignored", "reason": "not orders/paid"}
+    _count_paid(raw)
     if not order_regen.should_handle():
         return {"ok": True, "action": "ignored", "reason": "decouple off"}
     try:
